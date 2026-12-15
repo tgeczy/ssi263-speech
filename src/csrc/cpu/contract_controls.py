@@ -1,6 +1,7 @@
-"""Must-fail controls for test_z180_contract.c: each variant undoes one rule of the MAME core's step driver
-(z180_mame.cpp) in a temporary copy, and exactly that rule's test must then fail.  Proves the tests see what they
-claim to (the repo's rule for any fix claim).  Not in run_tests: four C++ builds take about a minute.
+"""Must-fail controls for test_z180_contract.c and test_z180_whitebox.cpp: each variant undoes one rule of the
+MAME core's step driver (z180_mame.cpp), or makes one of its quick paths wrong, in a temporary copy, and exactly
+that rule's tests must then fail.  Proves the tests see what they claim to (the repo's rule for any fix claim).
+Not in run_tests: some forty C++ builds take about five minutes.
 
     python src/csrc/cpu/contract_controls.py
 """
@@ -25,8 +26,8 @@ VARIANTS = {
         "z180_mame.cpp", "    if (t == 0 && m_HALT == 2 && !m_IFF1 && drv_sleep_wake_request())", "    if (0)",
         ["slp_wake"]),
     "IOSTOP": (
-        "z180_mame.cpp", "    if (!(c->dev->m_iocr & Z180_IOCR_IOSTP))\n        c->dev->handle_io_timers(t);",
-        "    c->dev->handle_io_timers(t);", ["iostop"]),
+        "z180_mame.cpp", "    if (!(c->dev->m_iocr & Z180_IOCR_IOSTP))\n        c->dev->drv_clock(t);",
+        "    c->dev->drv_clock(t);", ["iostop"]),
     "NMI at every step": (
         "z180_mame.cpp", "    if (m_nmi_pending) {                  // execute_run's NMI entry, as upstream",
         "    if (m_nmi_pending && 0) {", ["nmi_per_step", "nmi_stops_dma", "accept_pc"]),
@@ -111,6 +112,46 @@ VARIANTS = {
         "\t\tm_int_pending[Z180_INT_ASCI1] = m_asci[1]->check_interrupt();\n\n\t\tfor (int i = 0;",
         "\t\tm_int_pending[Z180_INT_ASCI1] = m_asci[1]->check_interrupt();\n\t}\n\t{\n\t\tfor (int i = 0;",
         ["dma_done_di", "prt_priority"]),
+    # the step driver's quick paths (drv_clock, drv_quiet, the ASCI's catch-up), each made wrong: the white-box
+    # comparisons with the code they stand for must see it (fast_*), and the contract tests that lean on that path
+    "quick timers: a tick every 10 T": (
+        "z180_mame.cpp", "        int left = (m_drv_mode == 2 ? 11 : 10) - m_frc_prescale;",
+        "        int left = 11 - m_frc_prescale;", ["fast_steps", "fast_timers"]),
+    "quick timers: PRTs on even FRC": (
+        "z180_mame.cpp", "        m_frc--;\n        if ((m_frc & 1) == 0)\n            clock_timers();\n    }\n}",
+        "        m_frc--;\n        clock_timers();\n    }\n}", ["fast_steps", "fast_timers"]),
+    "quiet: latched requests": (
+        "z180_mame.cpp", "    if (lo | hi)\n        return false;\n", "",
+        ["dma_done_di", "fast_accept", "fast_steps", "prt_stale"]),
+    "quiet: the lines' requests": (
+        "z180_mame.cpp", "        if (m_irq_state[1] != CLEAR_LINE && (m_itc & Z180_ITC_ITE1)) return false;\n", "",
+        ["fast_accept", "fast_steps"]),
+    "quiet: the PRTs' requests": (
+        "z180_mame.cpp", "    if ((m_tcr & Z180_TCR_TIE0) && (m_tcr & Z180_TCR_TIF0)) return false;\n", "",
+        ["fast_accept", "fast_steps"]),
+    "quiet: PRT1's request": (
+        "z180_mame.cpp", "    if ((m_tcr & Z180_TCR_TIE1) && (m_tcr & Z180_TCR_TIF1)) return false;\n", "",
+        ["fast_accept"]),
+    "quiet: the CSI/O's request": (
+        "z180_mame.cpp", "    if (m_csio->check_interrupt()) return false;\n", "",
+        ["csio", "fast_accept", "fast_steps"]),
+    "quiet: ASCI1's request": (
+        "z180_mame.cpp", "    return !m_asci[0]->check_interrupt() && !m_asci[1]->check_interrupt();\n}",
+        "    return !m_asci[0]->check_interrupt();\n}", ["fast_accept", "fast_steps"]),
+    "ASCI: /DCD0 in the request": (
+        "z180_asci.hpp", "                     || (m_index == 0 && !m_dcd && !(m_asext & ASEXT_DCD0_DISABLE)));",
+        "                     );", ["fast_asci"]),
+    "quiet: the ASCI's requests": (
+        "z180_mame.cpp", "    return !m_asci[0]->check_interrupt() && !m_asci[1]->check_interrupt();\n}",
+        "    return true;\n}", ["fast_accept", "fast_steps"]),
+    "ASCI: the tick that is due": (
+        "z180_asci.cpp", "    uint64_t ticks = ((now - m_next_tick) >> m_sample_shift) + 1;",
+        "    uint64_t ticks = (now - m_next_tick) >> m_sample_shift;", ["fast_asci"]),
+    "ASCI: the divide by 16": (
+        "z180_asci.cpp", "((m_cntlb & CNTLB_DR) ? 6 : 4);", "((m_cntlb & CNTLB_DR) ? 6 : 5);", ["asci_efr", "fast_asci"]),
+    "ASCI: hold's tick": (
+        "z180_asci.hpp", "            m_next_tick += (((now - m_next_tick) >> m_sample_shift) + 1) << m_sample_shift;",
+        "            m_next_tick += ((now - m_next_tick) >> m_sample_shift) << m_sample_shift;", ["fast_asci"]),
 }
 
 

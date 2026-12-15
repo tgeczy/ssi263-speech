@@ -29,10 +29,22 @@ public:
     z180_asci(int index, const cpu_bus *bus) : m_index(index), m_bus(bus) { reset(); }
 
     void reset();
-    // Bring the baud clock up to T-state `now`: bits received and sent, bytes delivered.  Phase D.
-    void catch_up(uint64_t now);
+    // Bring the baud clock up to T-state `now`: bits received and sent, bytes delivered.  Phase D, so at every
+    // step: /DCD0 is sampled, and nothing else happens until a baud tick is due (here, so the step driver, another
+    // translation unit, does not make a call for it).
+    void catch_up(uint64_t now)
+    {
+        if (m_index == 0 && m_bus->serial_pin)
+            m_dcd = m_bus->serial_pin(m_bus->ctx, Z180_PIN_DCD0) ? 1 : 0;
+        if (m_next_tick <= now)
+            catch_up_due(now);
+    }
     // IOSTOP: the baud clock does not run; time up to `now` passes without a tick.
-    void hold(uint64_t now) { if (m_next_tick <= now) m_next_tick += ((now - m_next_tick) / m_sample_div + 1) * m_sample_div; }
+    void hold(uint64_t now)
+    {
+        if (m_next_tick <= now)
+            m_next_tick += (((now - m_next_tick) >> m_sample_shift) + 1) << m_sample_shift;
+    }
 
     // the registers, by MAME's names
     uint8_t cntla_r() const { return m_cntla; }
@@ -52,11 +64,36 @@ public:
     void astcl_w(uint8_t data);
     void astch_w(uint8_t data);
 
-    int check_interrupt() const;          // the request level, now
+    int check_interrupt() const           // the request level, now (read at every step: phase A)
+    {
+        int rx = (m_stat & STAT_RIE)
+                 && ((m_stat & (STAT_RDRF | STAT_ERRORS))
+                     || (m_index == 0 && !m_dcd && !(m_asext & ASEXT_DCD0_DISABLE)));
+        int tx = (m_stat & STAT_TIE) && (m_stat & STAT_TDRE);
+        return rx || tx;
+    }
     void clear_interrupt() {}             // a level: acceptance does not clear it
 
 private:
+    friend struct z180_asci_whitebox;     // test_z180_whitebox.cpp: the baud clock against its plain arithmetic
+
+    enum : uint8_t {                      // STAT
+        STAT_TIE = 0x01, STAT_TDRE = 0x02, STAT_DCD0 = 0x04, STAT_CTS1E = 0x04, STAT_RIE = 0x08,
+        STAT_FE = 0x10, STAT_PE = 0x20, STAT_OVRN = 0x40, STAT_RDRF = 0x80,
+        STAT_ERRORS = STAT_OVRN | STAT_PE | STAT_FE,
+    };
+    enum : uint8_t {                      // CNTLA
+        CNTLA_MOD0 = 0x01, CNTLA_MOD1 = 0x02, CNTLA_MOD2 = 0x04, CNTLA_EFR = 0x08, CNTLA_TE = 0x20, CNTLA_RE = 0x40,
+    };
+    enum : uint8_t {                      // CNTLB
+        CNTLB_SS = 0x07, CNTLB_DR = 0x08, CNTLB_PS = 0x20, CNTLB_MP = 0x40,
+    };
+    enum : uint8_t {                      // ASEXT (Z8S180)
+        ASEXT_BRGM = 0x08, ASEXT_X1 = 0x10, ASEXT_DCD0_DISABLE = 0x40,
+    };
+
     void update_rate();
+    void catch_up_due(uint64_t now);
     void receive(uint8_t data);
     void bit_time();                      // one bit time: receiver, then transmitter (the legacy order)
 
@@ -71,7 +108,8 @@ private:
     int m_fifo_rd, m_fifo_n;
 
     int m_frame_bits;                     // start + data + parity + stop
-    uint32_t m_sample_div;                // T-states per baud tick: 16, 64 or 1
+    uint32_t m_sample_shift;              // a baud tick is 2^this T-states: 16, 64 or 1 (kept as the shift: the
+                                          // catch-up divides by it at every tick)
     uint32_t m_brg;                       // baud ticks per bit; 0 = stopped (external clock)
     uint64_t m_next_tick;                 // the T-state of the next baud tick
     uint32_t m_brg_count;                 // ticks left in the current bit time
@@ -109,6 +147,7 @@ public:
     }
 
 private:
+    friend struct z180_asci_whitebox;     // test_z180_whitebox.cpp: both registers, without TRDR's read clearing EF
     uint8_t m_cntr = 0x07, m_trdr = 0;
 };
 

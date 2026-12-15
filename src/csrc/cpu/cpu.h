@@ -77,6 +77,11 @@ uint64_t z180_cycles(const z180 *c);               /* T-states since reset (CONT
 uint8_t z180_ccr(const z180 *c);                   /* the Z8S180's CCR as written (bit 7: PHI = XTAL, not XTAL/2);
                                                       0 on a core without one (the legacy path) */
 uint64_t z180_steps(const z180 *c);                /* steps since reset, HALT and SLP slots included */
+/* For tests.  The MAME core's step driver clocks the timers and decides whether an interrupt can be taken by quick
+   paths of its own; mode 1 makes this unit run MAME's routines for both instead, the reference the quick paths must
+   equal step for step (../blazie/test_bl_steps.c); 2 and 3 are that test's must-fail controls, each one quick path
+   made wrong; 0, the default, is the shipped behaviour.  Nothing on the legacy core. */
+void z180_set_reference(z180 *c, int mode);
 uint32_t z180_pc(const z180 *c);                   /* the SAVED instruction-start PC (regs_get: architectural) */
 void z180_regs_get(const z180 *c, z180_regs *out);
 

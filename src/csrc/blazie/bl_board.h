@@ -64,6 +64,8 @@ void bl_queue(bl_unit *u, const unsigned char *bytes, int n);/* bns 'S': bytes f
 void bl_urgent(bl_unit *u, int byte);                        /* bns 'U': one byte delivered even under XOFF (^X) */
 int  bl_drop(bl_unit *u);                                    /* bns 'D': drop queued input; the ^F markers dropped */
 unsigned long long bl_cycles(const bl_unit *u);              /* CPU cycles so far */
+/* for tests (test_bl_steps.c): ../cpu/cpu.h's z180_set_reference for this unit's CPU */
+void bl_cpu_reference(bl_unit *u, int mode);
 /* how fast the host runs the CPU against real time from now on (its turbo; 1 at its own speed): the clock chips
    keep real time (#78) */
 void bl_clock_speed(bl_unit *u, double speed);

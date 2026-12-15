@@ -957,6 +957,11 @@ void bl_clock_wall(bl_unit *u, long long unix_now)
     u->clk_wall = unix_now;
 }
 
+void bl_cpu_reference(bl_unit *u, int mode)
+{
+    z180_set_reference(u->cpu, mode);
+}
+
 unsigned long long bl_cycles(const bl_unit *u)
 {
     return now_t(u);

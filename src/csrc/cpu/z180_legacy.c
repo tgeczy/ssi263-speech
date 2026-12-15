@@ -239,6 +239,8 @@ void z180_asci_get(const z180 *c, int channel, z180_asci_regs *out)
 }
 
 uint64_t z180_steps(const z180 *c) { return c->steps; }
+
+void z180_set_reference(z180 *c, int mode) { (void)c; (void)mode; }   /* the MAME core's quick paths: none here */
 uint32_t z180_pc(const z180 *c) { return c->pc; }
 
 void z180_regs_get(const z180 *c, z180_regs *out)

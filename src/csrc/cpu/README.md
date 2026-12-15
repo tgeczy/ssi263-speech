@@ -15,6 +15,7 @@ The cores never know which board they are in.
 | `z180_mame.cpp` | **Our step driver** (the contract's phases A-G, following MAME's `execute_run`) and the `cpu.h` functions with C linkage. It includes `z180_mame_machine.cpp`: build this file, never the generated one alone. The header comment lists every deliberate difference from MAME. |
 | `z180_trap.hpp` | Which prefixed opcodes the Z180 defines, from the manual's op code maps; every other one TRAPs. Ours; it decides, not MAME's tables. |
 | `z180_asci.hpp`, `z180_asci.cpp` | Our own byte-level serial ports (ASCI 0 and 1) with MAME's register method names, and the CSI/O with an external clock (`z180_csio_clock`: the far end clocks each byte). Divisors from the chip's registers, `/DCD0`, the interrupts as levels. |
+| `test_z180_whitebox.cpp` | Tests of the Z180 core that `cpu.h` cannot drive, with the core's state set directly (it includes `z180_mame.cpp`): `dma1_level`, and the step driver's quick paths against the code they stand for (`fast_timers`, `fast_accept`, `fast_asci`, and `fast_steps`: random programs on two units, one on MAME's own routines, compared after every step). In run_tests and the Linux gate; their controls are in `contract_controls.py`. |
 | `test_z180_zex.c` | Runs a CP/M instruction exerciser (zexdoc/zexall, not in the repo) on either core. |
 | `mame_i8085/` | Where MAME's 8085 comes from: `PINNED.txt` (the upstream revision, the files' hashes) and the licence text (BSD-3-Clause; Juergen Buchmueller, Roberto Fresca, Grull Osgo). Nothing of it is copied unchanged. |
 | `extract_i8085_machine.py` | Generates `i8085_mame_machine.cpp` from MAME's `i8085.cpp` (pinned by revision and sha256): exact line ranges, each anchored, every change named and marked `CHANGED`. |
@@ -67,6 +68,19 @@ Built by `../blazie/build_board.py` (the Braille Lite board on the MAME core: `b
 `test_bl_board_mame.exe`, beside the legacy ones) and `../../../build_linux.sh` (`test_bl_board_mame`). Gated in
 `nvda/tools/run_tests.py`: the spoken values of both goldens (`bns_equiv.py --values-only`; times are not
 compared, they legitimately differ), a must-fail control with one value flipped, and two units in one process.
+
+**The step driver's quick paths.** Measured on the Braille Lite's firmware, nine steps in ten are SLEEP slots (the
+unit waits asleep for its 100 ms timer tick and for the chip's request), and every step, asleep or not, ran MAME's
+timer loop once per T-state and its whole interrupt check. The driver now clocks the timers an FRC tick at a time
+(`drv_clock`) and skips the interrupt check when nothing could be taken or latched (`drv_quiet`); the ASCI's
+per-step early exit and request level are in its header, and its sampling divide is a shift. MAME's own routines
+stay in the core as the reference: `z180_set_reference(c, 1)` runs them instead, and three checks hold the quick
+paths to them state for state: `test_z180_whitebox.cpp`'s `fast_*` (random states and random programs),
+`../blazie/test_bl_steps.c` (the firmware on two units, one each way, compared after every single step: the
+voice's own way into speech-box mode and its lines, English and Spanish, and the firmware's double-speed switch,
+with two must-fail controls in run_tests and the Linux gate), and `contract_controls.py` (each
+quick path made wrong in a scratch copy). Every step is still taken: steps, cycles, boundaries and slots are as
+before (CONTRACT.md 2).
 The 0.7 shipping libraries use MAME. Legacy outputs are development references only.
 
 MAME's 8085 (the Accent-PC's CPU, to replace `src/hosts/i8085.py`) is built the same way: `test_i8085_contract.exe`

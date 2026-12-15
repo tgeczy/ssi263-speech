@@ -1,23 +1,6 @@
 // z180_asci.cpp -- the Z180's ASCI for the MAME-derived core.  What it models, and why: z180_asci.hpp.
 #include "z180_asci.hpp"
 
-namespace {
-enum : uint8_t {                          // STAT
-    STAT_TIE = 0x01, STAT_TDRE = 0x02, STAT_DCD0 = 0x04, STAT_CTS1E = 0x04, STAT_RIE = 0x08,
-    STAT_FE = 0x10, STAT_PE = 0x20, STAT_OVRN = 0x40, STAT_RDRF = 0x80,
-    STAT_ERRORS = STAT_OVRN | STAT_PE | STAT_FE,
-};
-enum : uint8_t {                          // CNTLA
-    CNTLA_MOD0 = 0x01, CNTLA_MOD1 = 0x02, CNTLA_MOD2 = 0x04, CNTLA_EFR = 0x08, CNTLA_TE = 0x20, CNTLA_RE = 0x40,
-};
-enum : uint8_t {                          // CNTLB
-    CNTLB_SS = 0x07, CNTLB_DR = 0x08, CNTLB_PS = 0x20, CNTLB_MP = 0x40,
-};
-enum : uint8_t {                          // ASEXT (Z8S180)
-    ASEXT_BRGM = 0x08, ASEXT_X1 = 0x10, ASEXT_DCD0_DISABLE = 0x40,
-};
-}
-
 void z180_asci::reset()
 {
     m_cntla = m_index ? 0x00 : 0x10;      // channel 0: RTS0 high
@@ -43,7 +26,7 @@ void z180_asci::update_rate()
     uint32_t brg;
     m_frame_bits = 1 + ((m_cntla & CNTLA_MOD2) ? 8 : 7) + ((m_cntla & CNTLA_MOD0) ? 2 : 1)
                    + ((m_cntlb & CNTLB_MP) ? 1 : ((m_cntla & CNTLA_MOD1) ? 1 : 0));
-    m_sample_div = (m_asext & ASEXT_X1) ? 1 : ((m_cntlb & CNTLB_DR) ? 64 : 16);
+    m_sample_shift = (m_asext & ASEXT_X1) ? 0 : ((m_cntlb & CNTLB_DR) ? 6 : 4);   // a baud tick: 1, 64 or 16 T-states
     if ((m_cntlb & CNTLB_SS) == CNTLB_SS)
         brg = 0;                          // external clock (CKA): none on this board
     else if (m_asext & ASEXT_BRGM)
@@ -56,15 +39,11 @@ void z180_asci::update_rate()
     }
 }
 
-void z180_asci::catch_up(uint64_t now)
+// catch_up's work once a baud tick is due (m_next_tick <= now): the ticks up to now, and the bit times they end.
+void z180_asci::catch_up_due(uint64_t now)
 {
-    uint64_t ticks;
-    if (m_index == 0 && m_bus->serial_pin)
-        m_dcd = m_bus->serial_pin(m_bus->ctx, Z180_PIN_DCD0) ? 1 : 0;
-    if (m_next_tick > now)
-        return;
-    ticks = (now - m_next_tick) / m_sample_div + 1;
-    m_next_tick += ticks * m_sample_div;
+    uint64_t ticks = ((now - m_next_tick) >> m_sample_shift) + 1;
+    m_next_tick += ticks << m_sample_shift;
     if (!m_brg)
         return;
     while (ticks >= m_brg_count) {
@@ -193,11 +172,4 @@ void z180_asci::astch_w(uint8_t data)
     update_rate();
 }
 
-int z180_asci::check_interrupt() const
-{
-    int rx = (m_stat & STAT_RIE)
-             && ((m_stat & (STAT_RDRF | STAT_ERRORS))
-                 || (m_index == 0 && !m_dcd && !(m_asext & ASEXT_DCD0_DISABLE)));
-    int tx = (m_stat & STAT_TIE) && (m_stat & STAT_TDRE);
-    return rx || tx;
-}
+

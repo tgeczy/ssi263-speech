@@ -191,6 +191,13 @@ public:
     int drv_instruction();                // phase E: one instruction, or one HALT/SLP slot
     int drv_burst_chunk();                // phase E of a burst-DMA step
     bool drv_burst() const;               // is the next step a burst-DMA chunk?
+    void drv_clock(int cycles);           // phases B and F: the PRT and FRC clocked, an FRC tick at a time
+    bool drv_quiet() const;               // phase A: nothing check_interrupts could take or latch
+    // The driver's quick paths (drv_clock, drv_quiet): 0, as shipped, uses them; 1 runs MAME's own
+    // handle_io_timers and check_interrupts instead, the reference they must equal state for state
+    // (test_z180_whitebox.cpp, ../blazie/test_bl_steps.c through z180_set_reference); 2 and 3 are the tests'
+    // must-fail controls, each one quick path made wrong.  Per unit: two units may differ.
+    int m_drv_mode = 0;
     int drv_injected_instruction();       // phase E after an IM0 acceptance: the instruction from the acknowledge
     int drv_dispatch(uint8_t op);         // an instruction whose first byte is fetched: the prefixes, TRAP
     int drv_trap(bool ufo);               // an undefined opcode (z180_trap.hpp): TRAP to 0000h
@@ -250,7 +257,8 @@ public:
     uint8_t   m_rtemp;
     uint32_t  m_ioltemp;
     int m_icount;
-    int m_extra_cycles;                         // extra cpu cycles
+    int m_extra_cycles = 0;                     // extra cpu cycles (0 from the start: an acceptance's pushes add
+                                                // their wait states to it before any instruction has set it)
     uint8_t *m_cc[6];
     z180_line_cb m_tend0_cb, m_tend1_cb;
 

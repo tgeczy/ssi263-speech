@@ -1816,6 +1816,25 @@ if os.path.isfile(MAME_LIVE):
     CHECKS.append(check("MAME Z180 core: two units in one process", [os.path.join(LIB, "test_bl_board_mame.exe"),
                         os.path.join(ENG, "BL2ENG.BNS"), os.path.join(ENG, "bl2_2003_warm.state"),
                         os.path.join(ENG, "BL2SPA.BNS"), os.path.join(ENG, "bl2spa_fresh.state")]))
+    # The step driver's quick paths (src/csrc/cpu/z180_mame.cpp: the timers clocked an FRC tick at a time, MAME's
+    # interrupt check skipped when nothing could be taken or latched -- nine of the Braille Lite's steps in ten are
+    # SLEEP slots, and each paid for both in full) against MAME's own routines, on the firmware: two units, one each
+    # way, the same drive, compared after every single step (src/csrc/blazie/test_bl_steps.c) -- the voice's own way
+    # into speech-box mode and its lines (English and Spanish), and the firmware's own double-speed switch.  Each
+    # control makes one quick path wrong.  The random programs and states are test_z180_whitebox's (fast_*).
+    STEPS_TEST = os.path.join(LIB, "test_bl_steps.exe")
+    STEPS_OK = (r"^\d+ steps \(\d+ asleep, .*: the quick paths as MAME's routines at every step$")
+    for name, fw, state in (("English", "BL2ENG.BNS", "bl2_2003_warm.state"), ("Spanish", "BL2SPA.BNS", "bl2spa_fresh.state")):
+        CHECKS.append(check("MAME Z180 core: the quick paths as MAME's routines, step by step (%s, speaking)" % name,
+                            [STEPS_TEST, os.path.join(ENG, fw), os.path.join(ENG, state), "speech"],
+                            ok=lambda out: bool(re.search(STEPS_OK, out, re.M))))
+    STEPS_ENG = [STEPS_TEST, os.path.join(ENG, "BL2ENG.BNS"), os.path.join(ENG, "bl2_2003_warm.state")]
+    CHECKS.append(check("MAME Z180 core: the quick paths as MAME's routines, step by step (double speed)",
+                        STEPS_ENG + ["double"], ok=lambda out: bool(re.search(STEPS_OK, out, re.M))
+                        and bool(re.search(r"CCR 80, the board at double speed 1", out))))
+    for arg, what in (("2", "the timers' tick a T-state late"), ("3", "the interrupt lines not looked at")):
+        CHECKS.append(check("Z180 quick paths CONTROL (%s, must fail)" % what, STEPS_ENG + ["speech", arg],
+                            expect_fail=True, fail_marks=[r"^steps DIFFER at step \d+ ", r"^FAILED$"]))
     # CONTRACT.md's clauses (src/csrc/cpu/test_z180_contract.c; its must-fail controls: cpu/contract_controls.py)
     CHECKS.append(check("MAME Z180 core: CPU contract tests", [os.path.join(LIB, "test_z180_contract.exe")]))
     CHECKS.append(check("MAME Z180 core: white-box tests", [os.path.join(LIB, "test_z180_whitebox.exe")]))

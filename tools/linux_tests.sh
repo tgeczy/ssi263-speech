@@ -46,6 +46,20 @@ check "two units in one process (MAME Z180)" ./build/linux/test_bl_board "$DATA/
 # the board's serial input queue (#36): an utterance over 64 KB kept whole; the control builds the 64 KB ring back
 check "the serial input queue keeps a long utterance whole (#36)" ./build/linux/test_bl_fifo "$DATA/BL2ENG.BNS"
 check "serial input queue CONTROL (the 64 KB ring, must fail)" python3 src/csrc/blazie/fifo_control.py "$DATA/BL2ENG.BNS"
+# the Z180 step driver's quick paths (the timers an FRC tick at a time, MAME's interrupt check skipped when nothing
+# could be taken or latched) against MAME's own routines, on the firmware, after every single step: the voice's own
+# way into speech-box mode and its lines, and the firmware's double-speed switch; each control makes one quick path
+# wrong
+check "MAME Z180 core: the quick paths as MAME's routines, step by step (English, speaking)" ./build/linux/test_bl_steps \
+    "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" speech
+check "MAME Z180 core: the quick paths as MAME's routines, step by step (Spanish, speaking)" ./build/linux/test_bl_steps \
+    "$DATA/BL2SPA.BNS" "$DATA/bl2spa_fresh.state" speech
+check "MAME Z180 core: the quick paths as MAME's routines, step by step (double speed)" ./build/linux/test_bl_steps \
+    "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" double
+control "Z180 quick paths CONTROL (the timers' tick a T-state late, must fail)" \
+    "^steps DIFFER at step [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" speech 2
+control "Z180 quick paths CONTROL (the interrupt lines not looked at, must fail)" \
+    "^steps DIFFER at step [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" speech 3
 check "CPU contract tests (MAME Z180 core)" ./build/linux/test_z180_contract
 check "white-box tests (MAME Z180 core)" ./build/linux/test_z180_whitebox
 check "CPU contract tests (MAME 8085 core)" ./build/linux/test_i8085_contract

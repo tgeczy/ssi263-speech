@@ -9,7 +9,8 @@
 //   A  NMI (edge) first, as execute_run's entry check but at every step; else INT0 in IM0 (injected: nothing
 //      pushed or read here); else the maskable sources through MAME's check_interrupts (IFF1 and the EI shadow
 //      gate them).  A burst-DMA step accepts only the NMI, which stops DMA.  z180_pc() is the interrupted address.
-//   B  the acceptance T-states, and the on-chip timers clocked by them (handle_io_timers).
+//   B  the acceptance T-states, and the on-chip timers clocked by them (drv_clock: MAME's handle_io_timers, an
+//      FRC tick at a time).
 //   C  the EI shadow ends.
 //   D  steps++, the saved PC, the ASCI catch-up, bus->boundary.
 //   E  one instruction (the injected one after an IM0 acceptance), or one HALT/SLP slot of 3 T-states (as
@@ -40,6 +41,7 @@
 #include "z180_mame_machine.cpp"
 #include "z180_trap.hpp"
 
+#include <cstring>
 #include <new>
 
 // ---- the driver's pieces, as members (MAME's macros name members) ----------------------------------------------
@@ -148,10 +150,65 @@ int z180_device::drv_accept(bool burst)
         m_inject_pending = 1;
         return 0;
     }
-    int t = check_interrupts();
+    // MAME's check_interrupts can only return 0 and change nothing when no source requests and no request is
+    // latched (drv_quiet).  It is called in every other state, so its gates (IFF1, the EI shadow), what it takes
+    // and what it latches stay its own.  (Measured on the Braille Lite's firmware: nine steps in ten are SLEEP
+    // slots, every one of which made the call.)
+    int t = m_drv_mode == 1 || !drv_quiet() ? check_interrupts() : 0;
     if (t == 0 && m_HALT == 2 && !m_IFF1 && drv_sleep_wake_request())
         LEAVE_HALT();                     // CHANGED: SLEEP ends without service; on after SLP
     return t;
+}
+
+// check_interrupts would take nothing and change nothing: no request latched in m_int_pending (the IRQ and DMA
+// entries stay set until taken, so every entry is looked at), and no source requesting now -- the three lines with
+// their enables, the two PRTs' TIF with TIE, the CSI/O and both ASCI channels, the levels check_interrupts itself
+// reads.  With IFF1 clear or in the EI shadow it does nothing at all; otherwise it would store 0 into the PRT,
+// CSI/O and ASCI entries, which hold 0 already, find nothing to take, and return 0.
+bool z180_device::drv_quiet() const
+{
+    uint64_t lo;
+    uint32_t hi;
+    static_assert(sizeof m_int_pending == 12, "drv_quiet reads m_int_pending as 8 + 4 bytes");
+    std::memcpy(&lo, m_int_pending, 8);
+    std::memcpy(&hi, m_int_pending + 8, 4);
+    if (lo | hi)
+        return false;
+    if (m_drv_mode != 3) {                // (3, the tests' control: the lines' requests not looked at)
+        if (m_irq_state[0] != CLEAR_LINE && (m_itc & Z180_ITC_ITE0)) return false;
+        if (m_irq_state[1] != CLEAR_LINE && (m_itc & Z180_ITC_ITE1)) return false;
+        if (m_irq_state[2] != CLEAR_LINE && (m_itc & Z180_ITC_ITE2)) return false;
+    }
+    if ((m_tcr & Z180_TCR_TIE0) && (m_tcr & Z180_TCR_TIF0)) return false;
+    if ((m_tcr & Z180_TCR_TIE1) && (m_tcr & Z180_TCR_TIF1)) return false;
+    if (m_csio->check_interrupt()) return false;
+    return !m_asci[0]->check_interrupt() && !m_asci[1]->check_interrupt();
+}
+
+// MAME's handle_io_timers counts the T-states one at a time: the prescaler up by one, and at ten an FRC tick (the
+// FRC down by one; on its even values clock_timers).  Here the T-states up to each tick are taken in one piece and
+// the tick is done exactly as there, clock_timers included (it latches a PRT request against IFF1 and the EI shadow
+// as they are at that tick), so the registers pass through the same values in the same order.
+void z180_device::drv_clock(int cycles)
+{
+    // (The prescaler is 0-9 whenever this is entered: only the loop and reset write it.  Any other value is left
+    // to MAME's loop, which wraps it as an 8-bit count.)
+    if (m_drv_mode == 1 || m_frc_prescale > 9) {
+        handle_io_timers(cycles);
+        return;
+    }
+    while (cycles > 0) {
+        int left = (m_drv_mode == 2 ? 11 : 10) - m_frc_prescale;   // T-states to the next FRC tick (2: the control)
+        if (cycles < left) {
+            m_frc_prescale = (uint8_t)(m_frc_prescale + cycles);
+            return;
+        }
+        cycles -= left;
+        m_frc_prescale = 0;
+        m_frc--;
+        if ((m_frc & 1) == 0)
+            clock_timers();
+    }
 }
 
 int z180_device::drv_instruction()
@@ -270,7 +327,7 @@ inline void charge(z180 *c, int t)       // T-states pass: counted, and the PRT/
         return;
     c->cycles += (uint64_t)t;
     if (!(c->dev->m_iocr & Z180_IOCR_IOSTP))
-        c->dev->handle_io_timers(t);
+        c->dev->drv_clock(t);
 }
 
 void apply_lines(z180 *c)                // after a reset: level lines re-sampled, the NMI edge not re-armed
@@ -401,6 +458,8 @@ uint8_t z180_csio_cntr(const z180 *c) { return c->dev->m_csio_0.cntr_r(); }
 uint64_t z180_cycles(const z180 *c) { return c->cycles; }
 uint8_t z180_ccr(const z180 *c) { return c->dev->m_ccr; }
 uint64_t z180_steps(const z180 *c) { return c->steps; }
+
+void z180_set_reference(z180 *c, int mode) { c->dev->m_drv_mode = mode; }
 uint32_t z180_pc(const z180 *c) { return c->pc; }
 
 void z180_regs_get(const z180 *c, z180_regs *out)

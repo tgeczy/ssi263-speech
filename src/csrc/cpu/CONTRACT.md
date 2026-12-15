@@ -442,6 +442,15 @@ SRL, JP (IY)) are the negative controls.
 while IFF1 = 0 is kept, and taken only after EI and its shadow: the DMA hunk and the internal-IRQ gating hunk), and
 `dma1_level` in `test_z180_whitebox.cpp` (/DREQ1's edge or level sense is DMS1; cpu.h has no DREQ lines).
 
+**The Z180 step driver's quick paths** (they change no clause above: the timers clocked an FRC tick at a time, MAME's
+interrupt check skipped when it could take and latch nothing, the ASCI's early exit inline). Each is held to the
+code it stands for, which stays in the core (`z180_set_reference(c, 1)`): `fast_timers`, `fast_accept`, `fast_asci`
+and `fast_steps` in `test_z180_whitebox.cpp` (random states; random programs on two units, every register, timer,
+latch and bus callback compared after every step), and `../blazie/test_bl_steps.c` on the Braille Lite's firmware
+(two units single-stepped through the voice's boot and speech, English and Spanish, and through the firmware's
+double-speed switch). Their controls: `contract_controls.py`'s "quick"/"quiet"/"ASCI" variants,
+and `test_bl_steps`' own two in run_tests and the Linux gate. A halted or sleeping core still steps in slots (2).
+
 Acceptance per core:
 - **The z180emu adapter (legacy path)**: the Braille Lite goldens, English and Spanish, bit for bit, through
   `bl_board.c` rewritten onto `cpu.h`; plus the legacy-exception tests above (`test_z180_legacy.c`).
