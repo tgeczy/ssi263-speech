@@ -15,7 +15,7 @@ The cores never know which board they are in.
 | `z180_mame.cpp` | **Our step driver** (the contract's phases A-G, following MAME's `execute_run`) and the `cpu.h` functions with C linkage. It includes `z180_mame_machine.cpp`: build this file, never the generated one alone. The header comment lists every deliberate difference from MAME. |
 | `z180_trap.hpp` | Which prefixed opcodes the Z180 defines, from the manual's op code maps; every other one TRAPs. Ours; it decides, not MAME's tables. |
 | `z180_asci.hpp`, `z180_asci.cpp` | Our own byte-level serial ports (ASCI 0 and 1) with MAME's register method names, and the CSI/O with an external clock (`z180_csio_clock`: the far end clocks each byte). Divisors from the chip's registers, `/DCD0`, the interrupts as levels. |
-| `test_z180_whitebox.cpp` | Tests of the Z180 core that `cpu.h` cannot drive, with the core's state set directly (it includes `z180_mame.cpp`): `dma1_level`, and the step driver's quick paths against the code they stand for (`fast_timers`, `fast_accept`, `fast_asci`, and `fast_steps`: random programs on two units, one on MAME's own routines, compared after every step). In run_tests and the Linux gate; their controls are in `contract_controls.py`. |
+| `test_z180_whitebox.cpp` | Tests of the Z180 core that `cpu.h` cannot drive, with the core's state set directly (it includes `z180_mame.cpp`): `dma1_level`, and the step driver's quick paths against the code they stand for (`fast_timers`, `fast_accept`, `fast_asci`, and `fast_steps`: random programs on two units, one on MAME's own routines, compared after every step), and `z180_run`'s SLEEP slots in one piece against every slot stepped (`bulk_run`: sleeping programs and calls of every size; `bulk_edges`: each bound swept across its edge). In run_tests and the Linux gate; their controls are in `contract_controls.py`. |
 | `test_z180_zex.c` | Runs a CP/M instruction exerciser (zexdoc/zexall, not in the repo) on either core. |
 | `mame_i8085/` | Where MAME's 8085 comes from: `PINNED.txt` (the upstream revision, the files' hashes) and the licence text (BSD-3-Clause; Juergen Buchmueller, Roberto Fresca, Grull Osgo). Nothing of it is copied unchanged. |
 | `extract_i8085_machine.py` | Generates `i8085_mame_machine.cpp` from MAME's `i8085.cpp` (pinned by revision and sha256): exact line ranges, each anchored, every change named and marked `CHANGED`. |
@@ -79,8 +79,18 @@ paths to them state for state: `test_z180_whitebox.cpp`'s `fast_*` (random state
 `../blazie/test_bl_steps.c` (the firmware on two units, one each way, compared after every single step: the
 voice's own way into speech-box mode and its lines, English and Spanish, and the firmware's double-speed switch,
 with two must-fail controls in run_tests and the Linux gate), and `contract_controls.py` (each
-quick path made wrong in a scratch copy). Every step is still taken: steps, cycles, boundaries and slots are as
-before (CONTRACT.md 2).
+quick path made wrong in a scratch copy). On `z180_step` every step is still taken.
+
+**SLEEP slots in one piece.** With the quick paths a slot still cost a whole step, and from the start of an
+utterance to its first sound a letter is some 800,000 of them. `z180_run` now takes a run of SLEEP slots as one piece
+of work where it can prove the result is what each slot stepped would leave (`bulk_slots` in `z180_mame.cpp`;
+the rules are CONTRACT.md 2): bounded by the budget, by the timers (no PRT may reach its reload inside), by the ASCI
+(no bit time may end inside) and by the board, which says through the new `cpu_bus.idle` how many coming boundaries
+would do nothing (`../blazie/bl_board.c`: until the next scheduled key or the stand-in chip's next request; never
+at double speed, with a clock controller or at the reset vector). `z180_step` is unchanged, a board without `idle`
+is stepped slot by slot, and `z180_set_reference(c, 1)` steps every slot: the reference for `bulk_run` and
+`bulk_edges` in `test_z180_whitebox.cpp` and for `../blazie/test_bl_steps.c`'s `sliced` (CONTRACT.md 10 lists what
+each covers, their controls, and what is not covered).
 The 0.7 shipping libraries use MAME. Legacy outputs are development references only.
 
 MAME's 8085 (the Accent-PC's CPU, to replace `src/hosts/i8085.py`) is built the same way: `test_i8085_contract.exe`

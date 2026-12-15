@@ -39,6 +39,18 @@ public:
         if (m_next_tick <= now)
             catch_up_due(now);
     }
+    // For z180_run's SLEEP slots in one piece (CONTRACT.md 2): how many steps of 3 T-states, the first one's
+    // catch-up at T-state `now`, can pass before a catch-up would end a bit time (only that moves a byte, calls the
+    // bus or changes the request level).  All of them when no baud clock runs.
+    uint64_t quiet_slots(uint64_t now) const
+    {
+        if (!m_brg)
+            return ~(uint64_t)0;
+        if (!m_brg_count)
+            return 0;
+        uint64_t end = m_next_tick + ((uint64_t)(m_brg_count - 1) << m_sample_shift);   // a catch-up at or after it
+        return end <= now ? 0 : (end - now - 1) / 3 + 1;
+    }
     // IOSTOP: the baud clock does not run; time up to `now` passes without a tick.
     void hold(uint64_t now)
     {

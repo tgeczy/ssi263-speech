@@ -36,12 +36,48 @@ Consequences worth stating:
   request visible one boundary later **(legacy, kept as model)**.
 - Burst-mode DMA (Z180) is its own step: a chunk of at most `Z180_DMA_CHUNK` bytes, with its own boundary at D, its
   T-states charged at F, and no instruction. The chunk size is fixed, so a step never depends on a budget.
+- `*_step()` is always one step. Only `z180_run` may account several SLEEP slots at once, and only where the result
+  is the one each of them stepped would leave (2).
 
 ## 2. Running a budget (corrected path)
 
 `*_run(budget)` performs whole steps while the T-states run so far are below `budget`, and returns them: `>= budget`,
 with an overrun under one step. `*_run(0)` returns 0 and has no side effects. A halted core keeps stepping in slots:
 `*_run` never skips to the budget's end.
+
+**SLEEP slots in one piece** (Z180, the MAME core; amendment after Astra's review of the proposal). Measured on the
+Braille Lite's firmware, nine steps in ten are SLEEP slots in which nothing happens. `z180_run` may take *n*
+consecutive SLEEP slots as one piece of work when, and only when, the core's whole state, the counts and every
+callback the board receives are exactly what *n* single steps would leave:
+
+- **Where.** Inside one `z180_run` call only, never across calls and never in `z180_step`; after a step that began
+  and ended asleep -- a slot, or a wake that ran straight into another SLP -- so the board has seen a boundary at
+  the PC the CPU rests on, and no EI shadow or injected opcode is left (C and E of that step); the CPU in SLEEP,
+  not HALT (a HALT leaves the DMAC running: G); no NMI pending; nothing requesting or latched (phase A of every
+  slot would find nothing); the 64-bit cycle count not about to wrap.
+- **The budget.** *n* is at most the slots a slot-by-slot run would still take: `ceil(remaining / 3)`.
+- **The board's consent**: `cpu_bus.idle` (9). The board answers how many of the coming boundaries would do nothing
+  and are needed for nothing else; no `idle`, or 0, means every slot is stepped. The core then makes no `boundary`
+  call for the slots it takes in one piece, and samples `serial_pin` at the first and the last of them only (not
+  at all under IOSTOP, as in single slots). During each of those two samples `*_steps()` and `*_cycles()` are that
+  slot's own: *s* + 1 with T, and *s* + *n* with T + 3(*n* - 1).
+- **The timers.** No PRT with TDE set may reach its reload inside the piece. With the prescaler at *p* and the FRC
+  at *f*, 3*n* T-states are *q* = `floor((p + 3n) / 10)` FRC ticks, of which `floor((q + (f & 1)) / 2)` clock the
+  PRTs; that must not exceed the smaller running counter *v* (a counter at 0 reloads at its next clock):
+  *q* <= 2*v* + 1 - (*f* & 1). (One slot more would still be exact, its reload falling in the last slot's F as a
+  single slot's does; the rule stays the plain one.)
+- **The ASCI.** No catch-up inside the piece may end a bit time (only that moves a byte, calls the bus or changes a
+  request). /DCD0 is the exception that needs care: it is sampled by D's catch-up, so a level the board changed at
+  the boundary just taken shows at the first slot's D and requests from the second slot's A. The first slot's
+  catch-up is therefore made on its own; when it leaves a request, that slot is the only one taken.
+- **What the piece leaves.** `steps` + *n*; the ASCI caught up to the LAST slot's start, T + 3(*n* - 1), not its
+  end (the end would show a byte or a request one step early: D is before F); `cycles` + 3*n* and the timers
+  clocked by 3*n*; under IOSTOP neither timers nor baud clocks run, as in single slots.
+
+`z180_set_reference(c, 1)` steps every slot (and runs MAME's own timer and interrupt routines): the reference the
+above is held to (10). `z180_bulk_slots` counts the slots so taken. The legacy core, and every board that sets no
+`idle`, step every slot as before. On the Braille Lite the board consents only at the base clock, without a clock
+controller and away from the reset vector (`../blazie/bl_board.c`, `idle`); the Type 'n Speak board sets none.
 
 The Accent-PC board additionally uses `i8085_step_slice(c, remaining, &accepted_only)` for Python-host slice
 compatibility. It runs one step except that a vectored acceptance reaching the remaining budget returns after C,
@@ -273,7 +309,8 @@ pages 33–35) **(chip)**:
   running.
 
 On the corrected path, sleep is polled in the same fixed slots as HALT **(model)**, and each slot's T-states clock
-the peripherals that the manual leaves running in that state. Required tests: wake-without-service, and IOSTOP
+the peripherals that the manual leaves running in that state. `z180_run` may account several SLEEP slots in one
+piece where 2 allows it; what is left is what each slot polled would leave. HALT slots are always stepped. Required tests: wake-without-service, and IOSTOP
 (10). The narrow clock-accounting correction measured so far (Reply 76) is part of this, not all of it. On the
 legacy path, SLP keeps today's slice-ending quirk (3).
 
@@ -286,7 +323,10 @@ legacy path, SLP keeps today's slice-ending quirk (3).
   instruction yet. An injected instruction makes no bus access at A.
 - **E** for an injected instruction: its bytes come from `irq_ack` (*n* = 0, 1, …), and any stack writes are the
   instruction's own.
-- **D**: `serial_tx` (the serial catch-up), then `boundary`. `*_cycles()` is start + acceptance.
+- **D**: `serial_tx` (the serial catch-up), then `boundary`. `*_cycles()` is start + acceptance. For the SLEEP slots
+  `z180_run` takes in one piece (2) the board gets no `boundary` call, and `serial_pin` is asked at the first and
+  the last slot only: it said beforehand, through `idle`, that the rest would do and change nothing. `idle` itself
+  is asked between two steps, `*_cycles()` and `*_steps()` being the next step's start.
 - **E**: memory, fetch and I/O. `*_cycles()` is start + acceptance. The instruction's own T-states come at F.
 - **F**: timer-driven serial or interrupt effects happen inside the core and reach the board at the next D.
 - **G**: DMA memory accesses. `*_cycles()` is start + acceptance + instruction.
@@ -314,7 +354,14 @@ opcode fetch already happens before the charge), not by a constant. Before migra
 
 - **Ownership.** `*_create` copies the `cpu_bus`. `ctx` must outlive the core.
   - Required callbacks: `read`, `write`, `in`, `out`.
-  - Optional (NULL allowed): `fetch` (defaults to `read`), `irq_ack` (defaults to FFh), `serial_*`, `boundary`.
+  - Optional (NULL allowed): `fetch` (defaults to `read`), `irq_ack` (defaults to FFh), `serial_*`, `boundary`,
+    `idle` (Z180; defaults to "never": every slot stepped).
+- **`idle`** (Z180, 2) is the board's promise, and the board's to keep: for the number it answers, each coming
+  boundary would change nothing in the board or the core, is not needed for anything else the board does at a step
+  (a clock it catches up, a count it keeps), and `serial_pin` answers the same at every one of those steps, from
+  the first on (a level the board changed at the boundary just taken is seen at the first, as stepping sees it), as
+  long as the CPU stays asleep and nobody calls into the board or the core in between. A board that cannot tell
+  answers 0. It has no side effects and may be asked any number of times.
 - **Reset** restores the architectural state and the chip's reset values, clears pending edges and latches,
   re-samples level lines on the next A, and zeroes `cycles` and `steps`.
 - **`steps()`** increments at D, before `boundary` runs. So the board's scheduled work sees the new count, as
@@ -324,7 +371,7 @@ opcode fetch already happens before the charge), not by a constant. Before migra
   interleaved in one thread must behave as each alone (a required test; `test_bl_board.c` does it today for the
   board).
 - **Re-entry.** A callback may call `*_cycles`, `*_steps`, `*_pc`, `*_regs_get`, `z180_asci_get`, `z180_csio_*` and
-  `*_set_irq`, but not `*_step`, `*_run`, `*_reset` or `*_destroy`.
+  `*_set_irq`, but not `*_step`, `*_run`, `*_reset` or `*_destroy`. `idle` may call the getters only.
 - **Z180 only:** the CSI/O with an external clock (CNTR SS = 111): `z180_csio_clock` is the far end's 8 clocks. An
   armed transfer moves TRDR out (TE) and the given byte in (RE), clears TE and RE and sets EF; reading or writing TRDR
   clears EF; the request is EF and EIE, a level (section 4). Nothing happens when nothing is armed. The Z180's own
@@ -449,7 +496,37 @@ and `fast_steps` in `test_z180_whitebox.cpp` (random states; random programs on 
 latch and bus callback compared after every step), and `../blazie/test_bl_steps.c` on the Braille Lite's firmware
 (two units single-stepped through the voice's boot and speech, English and Spanish, and through the firmware's
 double-speed switch). Their controls: `contract_controls.py`'s "quick"/"quiet"/"ASCI" variants,
-and `test_bl_steps`' own two in run_tests and the Linux gate. A halted or sleeping core still steps in slots (2).
+and `test_bl_steps`' own two in run_tests and the Linux gate.
+
+**SLEEP slots in one piece** (2) are held to every slot stepped (`z180_set_reference(c, 1)`) by:
+- `bulk_run` in `test_z180_whitebox.cpp`: programs that sleep between interrupts (both PRTs, the ASCI, the lines,
+  the CSI/O, /DCD0, IOSTOP on and off, sleeping with IFF1 clear, an NMI whose handler goes straight back to sleep) on
+  two units whose board schedules its events by step count or, every other program, by T-state, and consents
+  through `idle`. After every `z180_run` (budgets 0, 1-4, 31-33, 3072 and random) the T-states returned, the counts,
+  every register, timer and latch and every callback with its T-state are the same. The board's pin checks the
+  step and cycle counts it is shown at each sample.
+- `bulk_edges`: sleeping states set by hand, each bound swept across its edge: every prescaler value with both FRC
+  parities and counters at 0-3 on either PRT or both; either ASCI channel at each of its four clockings (16 and 64
+  T-states a tick, X1, the BRG mode), the tick at several phases and the counts of ticks left, the ending bit
+  completing a byte in or out from a quiet start, and `quiet_slots` itself against a count of catch-ups; a board
+  event 1-6 steps on, by step count or by T-state at each phase of a slot, that raises /INT1, raises the NMI,
+  changes /DCD0, or raises /INT0 in IM 0 for an acknowledge that injects an SLP; the pin's samples over four slots,
+  each with its counts; the cycle count at its 64-bit wrap; IOSTOP; HALT with and without DMA.
+- `../blazie/test_bl_steps.c`'s `sliced` on the firmware (the boot by `bl_boot` with its scheduled keys and the
+  board's own A/R stand-in, then speech in calls of the hosts' sizes; after every call the probe, the events, the
+  CPU's step count and the board's hash of every event, A/R edge and key latch with its time and step; it must
+  take a third of the cycles as slots in one piece and none on the reference unit): the English and Spanish
+  Braille Lite 2000, the Braille 'n Speak 2000 and, where its images are, the Braille 'n Speak 640. `double`
+  requires that none is taken on a unit that may run at double speed, before the switch and after it.
+
+Their controls: `contract_controls.py`'s "slots" variants (each bound, each thing the piece leaves, and the counts
+the pin is shown, made wrong); six of `test_bl_steps`' own in run_tests and the Linux gate, one of them "every slot
+stepped", which must fail for taking none in one piece; and for the board's answer `../blazie/idle_control.py` (the
+A/R stand-in and a scheduled key one boundary too many, consent at double speed: `bl_board.c`'s `idle` made wrong
+in a scratch copy), registered beside them. Astra reviewed two versions read-only: the pin's counts, the handler
+that overwrote the NMI's, the byte that never completed, the transmit case that began with its request up and the
+edge that could be delayed unseen were hers. Not covered: the other release firmwares by this comparison (they run in the suites' own checks), the Type 'n
+Speak board (it sets no `idle`), and a unit with a clock controller (its board answers 0).
 
 Acceptance per core:
 - **The z180emu adapter (legacy path)**: the Braille Lite goldens, English and Spanish, bit for bit, through

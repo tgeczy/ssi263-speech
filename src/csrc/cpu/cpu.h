@@ -49,6 +49,20 @@ typedef struct cpu_bus {
        (it may call *_regs_set here); 0: the core vectors through the table as the CPU does.  Hardware interrupts
        and the single-step trap are never offered.  NULL: none. */
     int (*intercept)(void *ctx, int vector, int kind);
+    /* Z180 only (CONTRACT.md 2, "SLEEP slots in one piece"): the board's consent to not being called.  Asked by
+       z180_run between two steps while the CPU is asleep (SLP) with nothing requesting, after a step that began and
+       ended asleep, so the board has seen a boundary at this PC.  The answer is how many of the COMING steps'
+       boundaries -- the next step's is the first -- would do nothing at all and are not needed for anything else
+       the board does, provided the CPU stays asleep and nobody calls into the board or the core in between; and
+       serial_pin must answer the same at every one of those steps, from the first on, without side effects (a level
+       the board changed at the boundary just taken is seen at the first, as stepping would see it).  0: none (step
+       as usual).  The core then takes at most that many slots without calling boundary for them, fewer where its
+       own timers, serial ports or the budget end sooner; serial_pin it asks at the first and the last of them only,
+       with *_steps and *_cycles showing that slot's own; afterwards both stand as if each slot had been stepped.
+       NULL: never (every board but one that sets it).  The last member, so source that zeroes its cpu_bus and was
+       written before it existed means "never" once recompiled (an object built with the shorter struct does not:
+       *_create copies the whole of it). */
+    uint64_t (*idle)(void *ctx);
 } cpu_bus;
 
 /* ---- Z180 (Zilog Z80180 / Hitachi HD64180 family) ---------------------------------------------------------------- */
@@ -78,10 +92,15 @@ uint8_t z180_ccr(const z180 *c);                   /* the Z8S180's CCR as writte
                                                       0 on a core without one (the legacy path) */
 uint64_t z180_steps(const z180 *c);                /* steps since reset, HALT and SLP slots included */
 /* For tests.  The MAME core's step driver clocks the timers and decides whether an interrupt can be taken by quick
-   paths of its own; mode 1 makes this unit run MAME's routines for both instead, the reference the quick paths must
-   equal step for step (../blazie/test_bl_steps.c); 2 and 3 are that test's must-fail controls, each one quick path
-   made wrong; 0, the default, is the shipped behaviour.  Nothing on the legacy core. */
+   paths of its own, and z180_run takes SLEEP slots in one piece where the board consents (cpu_bus.idle); mode 1
+   makes this unit run MAME's routines and every slot singly instead, the reference the rest must equal
+   (../blazie/test_bl_steps.c); 2 and 3 are that test's must-fail controls for the quick paths, 4 to 7 for the
+   slots in one piece (one slot too many for the budget; the ASCI caught up to the end of the last slot as well as
+   to its boundary; the timers' bound ignored; the board's consent ignored), each one thing made wrong; 8 is the quick
+   paths with every slot stepped; 0, the default, is the shipped behaviour.  Nothing on the legacy core.
+   z180_bulk_slots: the SLEEP slots taken in one piece so far (0 on the legacy core). */
 void z180_set_reference(z180 *c, int mode);
+uint64_t z180_bulk_slots(const z180 *c);
 uint32_t z180_pc(const z180 *c);                   /* the SAVED instruction-start PC (regs_get: architectural) */
 void z180_regs_get(const z180 *c, z180_regs *out);
 

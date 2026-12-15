@@ -66,6 +66,10 @@ int  bl_drop(bl_unit *u);                                    /* bns 'D': drop qu
 unsigned long long bl_cycles(const bl_unit *u);              /* CPU cycles so far */
 /* for tests (test_bl_steps.c): ../cpu/cpu.h's z180_set_reference for this unit's CPU */
 void bl_cpu_reference(bl_unit *u, int mode);
+unsigned long long bl_cpu_bulk_slots(const bl_unit *u);     /* z180_bulk_slots: SLEEP slots taken in one piece */
+unsigned long long bl_cpu_steps(const bl_unit *u);          /* the CPU's steps so far */
+/* a running hash of every event, A/R edge and key latched, each with the board time and the CPU step it came at */
+unsigned long long bl_edge_hash(const bl_unit *u);
 /* how fast the host runs the CPU against real time from now on (its turbo; 1 at its own speed): the clock chips
    keep real time (#78) */
 void bl_clock_speed(bl_unit *u, double speed);

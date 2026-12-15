@@ -315,6 +315,7 @@ struct z180 {
     cpu_bus bus;
     z8s180_device *dev;
     uint64_t cycles, steps;
+    uint64_t bulk;                        // SLEEP slots taken in one piece (z180_bulk_slots)
     uint32_t pc;
     int line[4];                          // the external lines as last set (Z180_INT0..Z180_NMI), kept over reset
 };
@@ -375,7 +376,7 @@ void z180_reset(z180 *c)
     c->dev->m_csio_0.reset();
     c->dev->m_inject_pending = 0;
     c->dev->m_inject.on = 0;
-    c->cycles = c->steps = 0;
+    c->cycles = c->steps = c->bulk = 0;
     c->pc = 0;
     apply_lines(c);
 }
@@ -424,11 +425,113 @@ int z180_step(z180 *c)
     return acc + ins + dma;
 }
 
+// CONTRACT.md 2, "SLEEP slots in one piece".  Called between two steps of z180_run when the step before began and
+// ended asleep (so the board has seen a boundary at this PC, and the EI shadow is over); `remaining` T-states of the
+// budget are still to run.  A SLEEP slot does this and nothing else when no interrupt is accepted: A finds nothing;
+// D counts the step, brings both ASCI channels up to the slot's start and calls the boundary; E is the slot; F adds
+// its 3 T-states and clocks the timers by them (IOSTOP: neither timers nor baud clocks run); G does nothing asleep.
+// So n slots starting at T-state T leave: steps + n; the ASCI caught up to T + 3(n - 1), the LAST slot's start --
+// not its end, which would show a byte or a request one step early; cycles + 3n and the timers clocked by 3n.  That
+// is what is done here, for the largest n for which nothing else can happen inside:
+//   - the budget: a slot-by-slot run would take ceil(remaining / 3) more slots and stop;
+//   - the board: cpu_bus.idle, the boundaries that would do nothing (and the pins that would not change);
+//   - the timers: no PRT with TDE may reach its reload.  With the prescaler at p and the FRC at f, 3n T-states are
+//     q = floor((p + 3n) / 10) FRC ticks, of which floor((q + (f & 1)) / 2) clock the PRTs (the even FRC values);
+//     that count must not exceed either running counter, where a counter at 0 reloads and sets TIF at its next
+//     clock: q <= 2v + 1 - (f & 1) for the smaller counter v.  (One slot more would still be exact: its reload
+//     would fall in the last slot's F, where a single slot has it.  The bound stays the plain statement; the
+//     tests' control is two slots more.);
+//   - the ASCI: no catch-up of the span may end a bit time (z180_asci::quiet_slots);
+// and only from a state in which every slot's A finds nothing and stays so: asleep, no NMI, nothing requesting or
+// latched (drv_quiet: with the timers and the ASCI held as above and the board silent, none can arise) -- but for
+// one thing the board may have done at the boundary just taken that does not show yet: /DCD0 is sampled by the
+// catch-up, so a new level is seen by the FIRST slot's D and requests from the second slot's A on.  The first
+// slot's catch-up is therefore made on its own, and when it leaves a request that slot is the only one taken.
+// The two catch-ups that are made (the first slot's and the last's) ask serial_pin, and the board may look at the
+// getters while it answers: steps and cycles are what those two slots' D would show, s + 1 with T and s + n with
+// T + 3(n - 1) (Astra's review: the first version showed s with T, then s + n with T).
+// Returns the slots taken, 0 for none.
+static uint64_t bulk_slots(z180 *c, uint64_t remaining)
+{
+    z180_device &d = *c->dev;
+    int mode = d.m_drv_mode;
+    if (mode == 1 || mode == 8 || !c->bus.idle)
+        return 0;
+    if (d.m_nmi_pending || !d.drv_quiet())    // (no EI shadow and no injected opcode are left by a slot: C, E)
+        return 0;
+    uint64_t n = (remaining + 2) / 3 + (mode == 4 ? 1 : 0);          // (4, the tests' control: one too many)
+    if (n > 0x1000000)
+        n = 0x1000000;                    // 3n stays an int for drv_clock; the next pass takes the rest
+    uint64_t consent = c->bus.idle(c->bus.ctx);
+    if (consent < n && mode != 7)         // (7: the board's consent ignored)
+        n = consent;
+    bool stopped = (d.m_iocr & Z180_IOCR_IOSTP) != 0;
+    if (!stopped) {
+        if (d.m_frc_prescale > 9)
+            return 0;                     // (never: drv_clock)
+        if ((d.m_tcr & (Z180_TCR_TDE0 | Z180_TCR_TDE1)) && mode != 6) {   // (6: the timers' bound ignored)
+            uint32_t v = 0xffff;
+            if ((d.m_tcr & Z180_TCR_TDE0) && d.m_tmdr_value[0] < v) v = d.m_tmdr_value[0];
+            if ((d.m_tcr & Z180_TCR_TDE1) && d.m_tmdr_value[1] < v) v = d.m_tmdr_value[1];
+            uint64_t q = 2 * (uint64_t)v + 1 - (d.m_frc & 1);
+            uint64_t most = (10 * q + 9 - d.m_frc_prescale) / 3;
+            if (most < n)
+                n = most;
+        }
+        for (int k = 0; k < 2; k++) {
+            uint64_t most = (k ? d.m_asci_1 : d.m_asci_0).quiet_slots(c->cycles);
+            if (most < n)
+                n = most;
+        }
+    }
+    if (n == 0 || c->cycles + 3 * n < c->cycles)
+        return 0;                         // (never: the 64-bit cycle count about to wrap; stepped, it wraps as ever)
+    c->steps++;                           // the first slot's D: counted, then caught up at its own time
+    if (stopped) {                        // (IOSTOP: nothing is sampled and no baud clock runs; held to the last)
+        d.m_asci_0.hold(c->cycles + 3 * (n - 1));
+        d.m_asci_1.hold(c->cycles + 3 * (n - 1));
+    } else {
+        d.m_asci_0.catch_up(c->cycles);
+        d.m_asci_1.catch_up(c->cycles);
+        if (!d.drv_quiet())
+            n = 1;
+    }
+    if (n > 1) {                          // the last slot's D, at ITS step and time
+        c->steps += n - 1;
+        c->cycles += 3 * (n - 1);
+        if (!stopped) {
+            d.m_asci_0.catch_up(c->cycles);
+            d.m_asci_1.catch_up(c->cycles);
+        }
+    }
+    if (mode == 5 && !stopped) {          // (5: caught up to the last slot's end as well)
+        d.m_asci_0.catch_up(c->cycles + 3);
+        d.m_asci_1.catch_up(c->cycles + 3);
+    }
+    c->cycles += 3;                       // the last slot's F; the timers by every slot's
+    if (!stopped)
+        d.drv_clock((int)(3 * n));
+    c->bulk += n;
+    return n;
+}
+
 uint64_t z180_run(z180 *c, uint64_t budget)
 {
     uint64_t done = 0;
-    while (done < budget)
+    // asleep before the step just taken and after it: a SLEEP slot (or a wake that ran straight into another SLP;
+    // either way D's boundary was at the PC the CPU rests on, and C and E left no EI shadow).  Not a HALT's slot:
+    // its DMAC runs (G).
+    bool slot = false;
+    while (done < budget) {
+        if (slot) {
+            done += 3 * bulk_slots(c, budget - done);
+            if (done >= budget)
+                break;
+        }
+        bool asleep = c->dev->m_HALT == 2;
         done += (uint64_t)z180_step(c);
+        slot = asleep && c->dev->m_HALT == 2;
+    }
     return done;
 }
 
@@ -460,6 +563,7 @@ uint8_t z180_ccr(const z180 *c) { return c->dev->m_ccr; }
 uint64_t z180_steps(const z180 *c) { return c->steps; }
 
 void z180_set_reference(z180 *c, int mode) { c->dev->m_drv_mode = mode; }
+uint64_t z180_bulk_slots(const z180 *c) { return c->bulk; }
 uint32_t z180_pc(const z180 *c) { return c->pc; }
 
 void z180_regs_get(const z180 *c, z180_regs *out)

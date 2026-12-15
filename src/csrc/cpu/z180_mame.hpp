@@ -193,10 +193,11 @@ public:
     bool drv_burst() const;               // is the next step a burst-DMA chunk?
     void drv_clock(int cycles);           // phases B and F: the PRT and FRC clocked, an FRC tick at a time
     bool drv_quiet() const;               // phase A: nothing check_interrupts could take or latch
-    // The driver's quick paths (drv_clock, drv_quiet): 0, as shipped, uses them; 1 runs MAME's own
-    // handle_io_timers and check_interrupts instead, the reference they must equal state for state
-    // (test_z180_whitebox.cpp, ../blazie/test_bl_steps.c through z180_set_reference); 2 and 3 are the tests'
-    // must-fail controls, each one quick path made wrong.  Per unit: two units may differ.
+    // The driver's quick paths (drv_clock, drv_quiet) and z180_run's SLEEP slots in one piece: 0, as shipped, uses
+    // them; 1 runs MAME's own handle_io_timers and check_interrupts and steps every slot, the reference the rest
+    // must equal state for state (test_z180_whitebox.cpp, ../blazie/test_bl_steps.c through z180_set_reference);
+    // 2 to 7 are the tests' must-fail controls, each one thing made wrong (cpu.h lists them); 8 steps every slot
+    // on the quick paths.  Per unit: two units may differ.
     int m_drv_mode = 0;
     int drv_injected_instruction();       // phase E after an IM0 acceptance: the instruction from the acknowledge
     int drv_dispatch(uint8_t op);         // an instruction whose first byte is fetched: the prefixes, TRAP

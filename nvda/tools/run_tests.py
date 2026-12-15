@@ -1830,11 +1830,55 @@ if os.path.isfile(MAME_LIVE):
                             ok=lambda out: bool(re.search(STEPS_OK, out, re.M))))
     STEPS_ENG = [STEPS_TEST, os.path.join(ENG, "BL2ENG.BNS"), os.path.join(ENG, "bl2_2003_warm.state")]
     CHECKS.append(check("MAME Z180 core: the quick paths as MAME's routines, step by step (double speed)",
-                        STEPS_ENG + ["double"], ok=lambda out: bool(re.search(STEPS_OK, out, re.M))
-                        and bool(re.search(r"CCR 80, the board at double speed 1", out))))
+                        STEPS_ENG + ["double"], ok=lambda out: bool(re.search(
+                            r"^\d+ steps and \d+ calls of many \(.*CCR 80, the board at double speed 1, .* 0 SLEEP slots "
+                            r"taken in one piece: the quick paths as MAME's routines at every one$", out, re.M))))
     for arg, what in (("2", "the timers' tick a T-state late"), ("3", "the interrupt lines not looked at")):
         CHECKS.append(check("Z180 quick paths CONTROL (%s, must fail)" % what, STEPS_ENG + ["speech", arg],
                             expect_fail=True, fail_marks=[r"^steps DIFFER at step \d+ ", r"^FAILED$"]))
+    # z180_run's SLEEP slots in one piece (CONTRACT.md 2; the board's consent is bl_board.c's idle) against every
+    # slot stepped, on the firmware: the same drive run as the hosts run a unit -- the boot by bl_boot, then calls of
+    # 3,072 T-states, of 32 (run ahead's), of 1 to 4 and 31 to 33, and of random sizes -- compared after every call
+    # (the probe, the events, the CPU's steps, and the board's hash of every edge with its time and step);
+    # it has to take a third of the cycles as slots in one piece, and none on the reference unit.  Each control makes
+    # one thing wrong; "every slot stepped" differs in nothing and has to fail for taking none in one piece; at double
+    # speed the board gives no consent, and the control ignores that.  The random programs and the bounds swept
+    # across their edges are test_z180_whitebox's (bulk_*).
+    SLICED_OK = (r"^\d+ calls \(\d+ asleep, .* SLEEP slots taken in one piece \(0 on the reference unit\): as with "
+                 r"every slot stepped, after every call$")
+    for name, fw, state in (("English", "BL2ENG.BNS", "bl2_2003_warm.state"), ("Spanish", "BL2SPA.BNS", "bl2spa_fresh.state")):
+        CHECKS.append(check("MAME Z180 core: SLEEP slots in one piece as every slot stepped, call by call (%s, speaking)"
+                            % name, [STEPS_TEST, os.path.join(ENG, fw), os.path.join(ENG, state), "sliced"],
+                            ok=lambda out: bool(re.search(SLICED_OK, out, re.M))))
+    # the other units this board is (it consents for each: the Braille 'n Speak 2000, and the 640 with its OKI
+    # clock, which keeps time on demand), where their images are
+    for name, fw, state in (("Braille 'n Speak 2000", os.path.join(BNS_DIR, "BS03ENG.BNS"),
+                             os.path.join(BNS_DIR, "bs03eng_fresh.state")),
+                            ("Braille 'n Speak 640", os.path.join(BNS640_DIR, "june2003", "BSPENG.BNS"),
+                             os.path.join(BNS640_DIR, "june2003", "bspeng_fresh.state"))):
+        if os.path.isfile(fw) and os.path.isfile(state):
+            CHECKS.append(check("MAME Z180 core: SLEEP slots in one piece as every slot stepped, call by call (%s)"
+                                % name, [STEPS_TEST, fw, state, "sliced"],
+                                ok=lambda out: bool(re.search(SLICED_OK, out, re.M))))
+    for arg, what in (("4", "one slot too many for the budget"), ("5", "the ASCI caught up to the last slot's end"),
+                      ("6", "the timers' bound ignored"), ("7", "the board's consent ignored")):
+        CHECKS.append(check("Z180 SLEEP slots CONTROL (%s, must fail)" % what, STEPS_ENG + ["sliced", arg],
+                            expect_fail=True, fail_marks=[r"^runs DIFFER at run \d+ ", r"^FAILED$"]))
+    CHECKS.append(check("Z180 SLEEP slots CONTROL (every slot stepped, must fail)", STEPS_ENG + ["sliced", "8"],
+                        expect_fail=True, fail_marks=[r"^the SLEEP slots were not taken in one piece", r"^FAILED$"]))
+    CHECKS.append(check("Z180 SLEEP slots CONTROL (the board's consent ignored at double speed, must fail)",
+                        STEPS_ENG + ["double", "7"], expect_fail=True,
+                        fail_marks=[r"^runs DIFFER at run \d+ ", r"^FAILED$"]))
+    # the board's side (src/csrc/blazie/idle_control.py): bl_board.c's idle with one clause made wrong in a scratch
+    # copy -- what "the consent ignored" above cannot see
+    for clause, what, mark in (("ar", "the A/R stand-in one boundary too many", r"^runs DIFFER at run \d+ "),
+                               ("key", "a scheduled key one boundary too many", r"^runs DIFFER at run \d+ "),
+                               ("double", "consent at double speed", r"^SLEEP slots were taken in one piece on a unit")):
+        CHECKS.append(check("Z180 SLEEP slots CONTROL (the board's idle: %s, must fail)" % what,
+                            [PY, os.path.join(os.path.dirname(os.path.dirname(HERE)), "src", "csrc", "blazie",
+                                              "idle_control.py")] + STEPS_ENG[1:] + [clause],
+                            ok=lambda out, mark=mark: bool(re.search(mark, out, re.M))
+                            and bool(re.search(r"^idle control \(\w+\): failed as it must", out, re.M))))
     # CONTRACT.md's clauses (src/csrc/cpu/test_z180_contract.c; its must-fail controls: cpu/contract_controls.py)
     CHECKS.append(check("MAME Z180 core: CPU contract tests", [os.path.join(LIB, "test_z180_contract.exe")]))
     CHECKS.append(check("MAME Z180 core: white-box tests", [os.path.join(LIB, "test_z180_whitebox.exe")]))

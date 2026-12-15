@@ -60,6 +60,38 @@ control "Z180 quick paths CONTROL (the timers' tick a T-state late, must fail)" 
     "^steps DIFFER at step [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" speech 2
 control "Z180 quick paths CONTROL (the interrupt lines not looked at, must fail)" \
     "^steps DIFFER at step [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" speech 3
+# z180_run's SLEEP slots in one piece (CONTRACT.md 2; the board's consent is bl_board.c's idle) against every slot
+# stepped, on the firmware: the same drive run as the hosts run a unit (the boot by bl_boot, then calls of 3,072, 32,
+# 1-4, 31-33 and random T-states), compared after every call; each control makes one thing wrong, "every slot stepped"
+# has to fail for taking none in one piece, and at double speed the board gives no consent
+check "MAME Z180 core: SLEEP slots in one piece as every slot stepped, call by call (English, speaking)" \
+    ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" sliced
+check "MAME Z180 core: SLEEP slots in one piece as every slot stepped, call by call (Spanish, speaking)" \
+    ./build/linux/test_bl_steps "$DATA/BL2SPA.BNS" "$DATA/bl2spa_fresh.state" sliced
+# the other units this board is, where their images are: the Braille 'n Speak 2000, and the 640 with its OKI clock
+[ -f "$DATA/bns2000/BS03ENG.BNS" ] && [ -f "$DATA/bns2000/bs03eng_fresh.state" ] && check "MAME Z180 core: SLEEP slots in one piece as every slot stepped, call by call (Braille 'n Speak 2000)" \
+    ./build/linux/test_bl_steps "$DATA/bns2000/BS03ENG.BNS" "$DATA/bns2000/bs03eng_fresh.state" sliced
+[ -f "$DATA/bns640/june2003/BSPENG.BNS" ] && [ -f "$DATA/bns640/june2003/bspeng_fresh.state" ] && check "MAME Z180 core: SLEEP slots in one piece as every slot stepped, call by call (Braille 'n Speak 640)" \
+    ./build/linux/test_bl_steps "$DATA/bns640/june2003/BSPENG.BNS" "$DATA/bns640/june2003/bspeng_fresh.state" sliced
+control "Z180 SLEEP slots CONTROL (one slot too many for the budget, must fail)" \
+    "^runs DIFFER at run [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" sliced 4
+control "Z180 SLEEP slots CONTROL (the ASCI caught up to the last slot's end, must fail)" \
+    "^runs DIFFER at run [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" sliced 5
+control "Z180 SLEEP slots CONTROL (the timers' bound ignored, must fail)" \
+    "^runs DIFFER at run [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" sliced 6
+control "Z180 SLEEP slots CONTROL (the board's consent ignored, must fail)" \
+    "^runs DIFFER at run [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" sliced 7
+control "Z180 SLEEP slots CONTROL (every slot stepped, must fail)" \
+    "^the SLEEP slots were not taken in one piece" "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" sliced 8
+control "Z180 SLEEP slots CONTROL (the board's consent ignored at double speed, must fail)" \
+    "^runs DIFFER at run [0-9]+ " "^FAILED$" -- ./build/linux/test_bl_steps "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" double 7
+# the board's side: bl_board.c's idle with one clause made wrong in a scratch copy (exit 0 when it failed as it must)
+check "Z180 SLEEP slots CONTROL (the board's idle: the A/R stand-in one boundary too many, must fail)" \
+    python3 src/csrc/blazie/idle_control.py "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" ar
+check "Z180 SLEEP slots CONTROL (the board's idle: a scheduled key one boundary too many, must fail)" \
+    python3 src/csrc/blazie/idle_control.py "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" key
+check "Z180 SLEEP slots CONTROL (the board's idle: consent at double speed, must fail)" \
+    python3 src/csrc/blazie/idle_control.py "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" double
 check "CPU contract tests (MAME Z180 core)" ./build/linux/test_z180_contract
 check "white-box tests (MAME Z180 core)" ./build/linux/test_z180_whitebox
 check "CPU contract tests (MAME 8085 core)" ./build/linux/test_i8085_contract

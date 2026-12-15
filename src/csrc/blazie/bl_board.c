@@ -79,6 +79,7 @@ struct bl_unit {
     unsigned lhead, ltail;
     unsigned fcap;                           /* lfifo's size: a power of two, FIFO or more */
     int urgent, host_xoff;
+    unsigned long long edges;                /* bl_edge_hash (tests) */
     unsigned long long key_at[MAX_KEYS];
     unsigned char key_val[MAX_KEYS], key_latch;
     int n_keys, next_key, key_latched, hold_chord;
@@ -160,9 +161,21 @@ static double phi_hz(const bl_unit *u)      /* the CPU's PHI now: what the ASCI'
     return u->x1 ? 2.0 * u->clock_hz : u->clock_hz;
 }
 
+/* For tests (bl_edge_hash): a running hash of everything the board does at a time of its own -- each event (a chip
+   write withdraws A/R: that edge is its write's), each A/R edge the stand-in or a host makes, each key latched --
+   with the board time and the CPU step it came at, so that two units driven alike can be held to the same moments,
+   not only to the same order (test_bl_steps.c).  Three multiplications an event; nothing reads it but the test. */
+static void edge(bl_unit *u, unsigned kind, unsigned a, unsigned b)
+{
+    u->edges = (u->edges ^ ((unsigned long long)kind << 16 | a << 8 | b)) * 1099511628211ULL;
+    u->edges = (u->edges ^ now_t(u)) * 1099511628211ULL;
+    u->edges = (u->edges ^ z180_steps(u->cpu)) * 1099511628211ULL;
+}
+
 static void event(bl_unit *u, unsigned char type, unsigned char a, unsigned char b)
 {
     int fail = u->fail_ev > 0 && --u->fail_ev == 0;       /* bl_fail_event (tests) */
+    edge(u, type, a, b);
     if (u->n_ev == u->cap_ev || fail) {
         int cap = u->cap_ev ? u->cap_ev * 2 : 256;
         bl_event *e = fail ? NULL : (bl_event *)realloc(u->ev, (size_t)cap * sizeof(bl_event));
@@ -454,6 +467,7 @@ static void boundary(void *ctx, uint32_t pc)
     if (!u->live_on && !u->ssi_ar && now_t(u) >= u->ssi_ready_at) {
         u->ssi_ar = 1;
         ar_line(u);
+        edge(u, 0x100, 1, 0);
     }
     if (u->next_key < u->n_keys && z180_steps(u->cpu) >= u->key_at[u->next_key]) {
         if (u->hold_chord >= 0)
@@ -461,13 +475,49 @@ static void boundary(void *ctx, uint32_t pc)
         u->key_latch = u->key_val[u->next_key++];
         u->key_latched = 1;
         z180_set_irq(u->cpu, Z180_INT2, 1);
+        edge(u, 0x101, u->key_latch & 0xFF, 0);
     } else if (u->n_live_keys && !u->key_latched) {  /* a live chord, once the last one has been read */
         u->hold_chord = -1;
         u->key_latch = u->live_keys[0];
         memmove(u->live_keys, u->live_keys + 1, (size_t)--u->n_live_keys);
         u->key_latched = 1;
         z180_set_irq(u->cpu, Z180_INT2, 1);
+        edge(u, 0x102, u->key_latch & 0xFF, 0);
     }
+}
+
+/* cpu.h's idle: how many of the coming boundaries would do nothing at all, as long as the CPU stays asleep where it
+   is and nobody calls into the unit in between -- so the core may take that many SLEEP slots in one piece
+   (CONTRACT.md 2).  Each clause is one of boundary()'s, in its order.  Where boundary does more than these, the
+   answer is 0 and every slot is stepped: with double speed allowed (clock_mode follows CCR there), with a clock
+   controller (its catch-up and its transfers are timed at every boundary), and at the reset vector (every boundary
+   there counts a start).  serial_pin above is a constant, so a boundary not taken samples nothing that could have
+   changed.  Its controls: idle_control.py (the stand-in and the key one boundary too many; double speed).  Two
+   clauses only refuse and cannot be reached when the core asks -- it asks after a step that ended asleep, whose
+   boundary has taken a waiting chord, and no firmware sleeps at address 0 -- and are kept so that the answer does
+   not rest on that. */
+static uint64_t idle(void *ctx)
+{
+    bl_unit *u = (bl_unit *)ctx;
+    uint64_t n = ~(uint64_t)0;
+    if (u->x1_ok || u->x1 || u->clk || !u->instr_pc)
+        return 0;
+    if (!u->live_on && !u->ssi_ar) {         /* the stand-in A/R: back at the first boundary at or after ssi_ready_at */
+        unsigned long long now = now_t(u);   /* the coming boundaries are at now, now + 3, now + 6, ... (base clock) */
+        if (now >= u->ssi_ready_at)
+            return 0;
+        n = (u->ssi_ready_at - now + 2) / 3;
+    }
+    if (u->next_key < u->n_keys) {           /* a scheduled key: taken at the boundary whose step count reaches it */
+        unsigned long long s = z180_steps(u->cpu), k = u->key_at[u->next_key];
+        if (k <= s + 1)
+            return 0;
+        if (k - s - 1 < n)
+            n = k - s - 1;
+    }
+    if (u->n_live_keys && !u->key_latched)   /* a live chord waiting for the last one to be read */
+        return 0;
+    return n;
 }
 
 /* a byte signature ("F6 40 D3 C0", "??" = any byte) in the ROM image: the offset of the unique match plus `off`,
@@ -615,6 +665,7 @@ bl_unit *bl_create(const char *firmware, const char *state, double phon_ms,
     bus.serial_tx = asci_tx;
     bus.serial_pin = serial_pin;
     bus.boundary = boundary;
+    bus.idle = idle;
     u->cpu = z180_create(&bus, u->clock_hz);
     if (!u->cpu) { snprintf(err, errlen, "cannot create the Z180"); bl_destroy(u); return NULL; }
     blr_init(&u->rtc, u->clock_hz, 0);       /* the 640's clock: a set-up clock at 2000-01-01 until bl_clock_on */
@@ -716,6 +767,7 @@ void bl_live(bl_unit *u)
     u->ssi_ar = 0;
     u->ssi_ready_at = ~0ULL;
     ar_line(u);
+    edge(u, 0x100, 0, 2);
 }
 
 void bl_run(bl_unit *u, unsigned long long cycles)
@@ -728,6 +780,7 @@ void bl_set_ar(bl_unit *u, int requesting)
     TR("AR %llu %d\n", (unsigned long long)now_t(u), requesting ? 1 : 0);
     u->ssi_ar = requesting ? 1 : 0;
     ar_line(u);
+    edge(u, 0x100, requesting ? 1 : 0, 1);
 }
 
 /* The queue made at least `need` bytes, what is unread kept in order (#36: it was a fixed 64 KB ring with no check
@@ -960,6 +1013,21 @@ void bl_clock_wall(bl_unit *u, long long unix_now)
 void bl_cpu_reference(bl_unit *u, int mode)
 {
     z180_set_reference(u->cpu, mode);
+}
+
+unsigned long long bl_cpu_bulk_slots(const bl_unit *u)
+{
+    return z180_bulk_slots(u->cpu);
+}
+
+unsigned long long bl_cpu_steps(const bl_unit *u)
+{
+    return z180_steps(u->cpu);
+}
+
+unsigned long long bl_edge_hash(const bl_unit *u)
+{
+    return u->edges;
 }
 
 unsigned long long bl_cycles(const bl_unit *u)
