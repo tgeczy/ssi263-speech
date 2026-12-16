@@ -1,16 +1,21 @@
-/* test_battery.c -- the Braille Lite's battery gauge (../../csrc/blazie/bl_gauge.h): the status menu's % says what the
- * host gives it (emu_battery), as the BT Speak's worker passes on the device's own battery.
+/* test_battery.c -- the battery gauge of the Braille Lite and the Braille 'n Speak 2000 (../../csrc/blazie/bl_gauge.h):
+ * the status menu's % says what the host gives it (emu_battery), as the BT Speak's worker passes on the device's own
+ * battery.
  *
  *   test_battery unit                    the gauge alone: a command and a write on its line, a reply read back
  *   test_battery bl FIRMWARE STATE       the English Braille Lite: 34-chord (the status menu), then % (dots 1-4-6)
+ *   test_battery bns FIRMWARE STATE      the English Braille 'n Speak 2000: the same keys, the same gauge routines
  *
- * What the firmware says is read from its braille display, in braille ASCII: "#ce@3p n *>g+" is 35 percent, not
- * charging; "#ajj@3p *>g+" 100 percent, charging.  Checks: percentages at each count of digits (0, 1, 9, 10, 37, 99,
- * 100), charging and not, say what was set (every one from 0 to 100 did, run once while the gauge was written); a
- * reading set once says the same at every % for three minutes (the gauge's bits were clocked by
- * reads of B0h, which the firmware also makes where it does not use the gauge: they slid, and a unit at a steady
- * reading said "charging" now and then and 100 percent whatever it was given); a change between two % is said at the
- * next.
+ * What the Braille Lite says is read from its braille display, in braille ASCII: "#ce@3p n *>g+" is 35 percent, not
+ * charging; "#ajj@3p *>g+" 100 percent, charging.  The Braille 'n Speak has no display: its words are read from its
+ * RAM, where both units write them before they speak them ("35% not charging").  The place is found at the first %
+ * (the words absent before it) and every later % is read there, so an earlier answer left in RAM cannot pass.
+ *
+ * Checks, on both units: percentages at each count of digits (0, 1, 9, 10, 37, 99, 100), charging and not, say what
+ * was set (every one from 0 to 100 did on the Braille Lite, run once while the gauge was written); a reading set once
+ * says the same at every % for three minutes (the gauge's bits were clocked by reads of B0h, which the firmware also
+ * makes where it does not use the gauge: they slid, and a unit at a steady reading said "charging" now and then and
+ * 100 percent whatever it was given); a change between two % is said at the next.
  *
  * With the double-speed upgrade on, the firmware's break is 2.97 ms, under the data sheet's 3 ms: the % must still
  * answer.
@@ -31,6 +36,8 @@
 
 static int failures;
 static short buf[BLOCK];
+static int g_ram;                            /* 1: the answer read from RAM (the Braille 'n Speak), 0: the display */
+static long g_said_at = -1;                  /* where in RAM the answer is written, found at the first % */
 static const char BRAILLE_ASCII[] = " A1B'K2L@CIF/MSP\"E3H9O6R^DJG>NTQ,*5<-U8V.%[$+X!&;:4\\0Z7(_?W]#Y)=";
 
 static void check(const char *name, int ok, const char *detail)
@@ -139,10 +146,38 @@ static void display(const emu_unit *u, char *out, int cap)
         out[--i] = 0;
 }
 
+/* the words in RAM at the answer's place, up to the first byte that is not text, trailing blanks dropped */
+static void said(const emu_unit *u, char *out, int cap)
+{
+    const unsigned char *m;
+    int n = emu_memory(u, &m), i = 0;
+    if (g_said_at >= 0)
+        for (; g_said_at + i < n && i < cap - 1 && m[g_said_at + i] >= 32 && m[g_said_at + i] < 127; i++)
+            out[i] = (char)m[g_said_at + i];
+    out[i] = 0;
+    while (i > 0 && out[i - 1] == ' ')
+        out[--i] = 0;
+}
+
+/* where the words first appear in RAM, a digit not just before them ("0% ..." is not "10% ..."); -1: nowhere */
+static long ram_find(const emu_unit *u, const char *text)
+{
+    const unsigned char *m;
+    int n = emu_memory(u, &m), len = (int)strlen(text), i;
+    for (i = 0; i + len <= n; i++)
+        if (!memcmp(m + i, text, (size_t)len) && !(i > 0 && m[i - 1] >= '0' && m[i - 1] <= '9'))
+            return i;
+    return -1;
+}
+
 static void expected(int percent, int charging, char *out, int cap)
 {
     char digits[8];
     int i;
+    if (g_ram) {
+        snprintf(out, cap, "%d%% %scharging", percent, charging ? "" : "not ");
+        return;
+    }
     snprintf(digits, sizeof digits, "%d", percent);
     for (i = 0; digits[i]; i++)
         digits[i] = "JABCDEFGHI"[digits[i] - '0'];
@@ -154,16 +189,21 @@ static int ask(emu_unit *u, int percent, int charging, char *got, int cap)
     char want[32];
     emu_key(u, 0x29);                        /* %: dots 1-4-6 */
     run(u, 4.0);
-    display(u, got, cap);
     expected(percent, charging, want, sizeof want);
+    if (g_ram) {
+        if (g_said_at < 0)
+            g_said_at = ram_find(u, want);
+        said(u, got, cap);
+    } else
+        display(u, got, cap);
     return !strcmp(got, want);
 }
 
 static void firmware_tests(const char *firmware, const char *state)
 {
     static const int PERCENT[] = {0, 1, 9, 10, 37, 99, 100};
-    char err[256], got[64], d[160], first_bad[160] = "";
-    int p, c, bad = 0, i, n = (int)(sizeof PERCENT / sizeof PERCENT[0]);
+    char err[256], got[64], want[32], d[160], first_bad[160] = "";
+    int p, c, bad = 0, i, ok, n = (int)(sizeof PERCENT / sizeof PERCENT[0]);
     emu_unit *u = emu_create(EMU_BRAILLE_LITE, firmware, state, RATE, 0, err, sizeof err);
     if (!u) {
         check("the unit starts", 0, err);
@@ -173,6 +213,10 @@ static void firmware_tests(const char *firmware, const char *state)
     run(u, 8.0);
     emu_key(u, 0x4C);                        /* 34-chord: the status menu */
     run(u, 3.0);
+    if (g_ram) {
+        expected(100, 0, want, sizeof want);
+        check("its words not in RAM before the first %", ram_find(u, want) < 0, want);
+    }
     if (!ask(u, 100, 0, got, sizeof got)) {
         snprintf(d, sizeof d, "said \"%s\"", got);
         check("a new unit: 100 percent, not charging", 0, d);
@@ -199,8 +243,7 @@ static void firmware_tests(const char *firmware, const char *state)
     snprintf(d, sizeof d, bad ? "%d of 6 wrong; first: %s" : "37%% charging, six times", bad, first_bad);
     check("a steady reading stays steady", !bad, d);
     emu_battery(u, 140, 0);                  /* more than full: full */
-    ask(u, 100, 0, got, sizeof got);
-    check("more than 100 says 100", !strcmp(got, "#AJJ@3P N *>G+"), got);
+    check("more than 100 says 100", ask(u, 100, 0, got, sizeof got), got);
     emu_set_double_speed(u, 1);              /* the upgrade, switched on as the firmware does: +, y, out, in again */
     emu_key(u, 0x2C);                        /* + (dots 3-4-6) */
     run(u, 3.0);
@@ -211,9 +254,9 @@ static void firmware_tests(const char *firmware, const char *state)
     emu_key(u, 0x4C);
     run(u, 3.0);
     emu_battery(u, 64, 1);
-    ask(u, 64, 1, got, sizeof got);
+    ok = ask(u, 64, 1, got, sizeof got);
     snprintf(d, sizeof d, "%s (double speed %s)", got, emu_double_speed_now(u) ? "on" : "NOT on");
-    check("with the double-speed upgrade on", emu_double_speed_now(u) && !strcmp(got, "#FD@3P *>G+"), d);
+    check("with the double-speed upgrade on", emu_double_speed_now(u) && ok, d);
     emu_destroy(u);
 }
 
@@ -224,10 +267,11 @@ int main(int argc, char **argv)
     bqg_tb_break = brk && !strcmp(brk, "tb");
     if (argc >= 2 && !strcmp(argv[1], "unit"))
         unit_tests();
-    else if (argc >= 4 && !strcmp(argv[1], "bl"))
+    else if (argc >= 4 && (!strcmp(argv[1], "bl") || !strcmp(argv[1], "bns"))) {
+        g_ram = !strcmp(argv[1], "bns");
         firmware_tests(argv[2], argv[3]);
-    else {
-        printf("usage: test_battery unit | bl FIRMWARE STATE\n");
+    } else {
+        printf("usage: test_battery unit | bl FIRMWARE STATE | bns FIRMWARE STATE\n");
         return 2;
     }
     printf("%s\n", failures ? "FAILED" : "all passed");

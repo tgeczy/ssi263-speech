@@ -1228,6 +1228,22 @@ if os.path.isfile(CLOCK):
                             [BATTERY, "bl"] + BL_ENG, env={"BL_GAUGE_BREAK": "tb"}, expect_fail=True,
                             fail_marks=[r"^FAIL with the double-speed upgrade on ",
                                         r"^ok +percentages, charging or not", r"^FAILED$"]))
+        # the Braille 'n Speak 2000 has the same gauge routines and no display: its words are read from its RAM
+        BNS_ENG = [os.path.join(os.path.dirname(os.path.dirname(HERE)), "firmware", "blazie", "bns2000", f)
+                   for f in ("BS03ENG.BNS", "bs03eng_fresh.state")]
+        if all(os.path.isfile(f) for f in BNS_ENG):
+            CHECKS.append(check("Blazie emulator: battery gauge, Braille 'n Speak 2000 ENG",
+                                [BATTERY, "bns"] + BNS_ENG))
+            CHECKS.append(check("Blazie emulator: battery gauge CONTROL, Braille 'n Speak 2000 ENG (bits reversed, "
+                                "must fail)", [BATTERY, "bns"] + BNS_ENG, env={"BL_GAUGE_BREAK": "msb"},
+                                expect_fail=True,
+                                fail_marks=[r"^FAIL percentages, charging or not +12 of 14 wrong",
+                                            r"^ok +its words not in RAM before the first %", r"^FAILED$"]))
+            CHECKS.append(check("Blazie emulator: battery gauge CONTROL, Braille 'n Speak 2000 ENG (the 3 ms break, "
+                                "must fail)", [BATTERY, "bns"] + BNS_ENG, env={"BL_GAUGE_BREAK": "tb"},
+                                expect_fail=True,
+                                fail_marks=[r"^FAIL with the double-speed upgrade on ",
+                                            r"^ok +percentages, charging or not", r"^FAILED$"]))
     # the file flash (src/apps/blazie/test_flash.c; Jayson, Timothy): the Type 'n Speak's ID check passes and its flash
     # is initialised, the erase takes a 29F016's 32 s plus its 14.4 s preprogramming (every byte to 00h first) with the
     # firmware's chirps through the chip, the initialised flash

@@ -660,6 +660,21 @@ control "emulator: battery gauge CONTROL (the 3 ms break, double speed, must fai
 control "emulator: battery gauge CONTROL (the 3 ms break, Braille Lite, must fail)" \
     "^FAIL with the double-speed upgrade on " "^ok +percentages, charging or not" "^FAILED$" \
     -- env BL_GAUGE_BREAK=tb ./build/linux/test_battery bl "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state"
+# the Braille 'n Speak 2000 has the same gauge routines and no display: its words are read from its RAM
+if [ -f "$DATA/bns2000/BS03ENG.BNS" ] && [ -f "$DATA/bns2000/bs03eng_fresh.state" ]; then
+    check "emulator: the battery gauge (Braille 'n Speak 2000)" ./build/linux/test_battery bns \
+        "$DATA/bns2000/BS03ENG.BNS" "$DATA/bns2000/bs03eng_fresh.state"
+    control "emulator: battery gauge CONTROL (bits reversed, Braille 'n Speak 2000, must fail)" \
+        "^FAIL percentages, charging or not +12 of 14 wrong" "^ok +its words not in RAM before the first %" "^FAILED$" \
+        -- env BL_GAUGE_BREAK=msb ./build/linux/test_battery bns "$DATA/bns2000/BS03ENG.BNS" \
+        "$DATA/bns2000/bs03eng_fresh.state"
+    control "emulator: battery gauge CONTROL (the 3 ms break, Braille 'n Speak 2000, must fail)" \
+        "^FAIL with the double-speed upgrade on " "^ok +percentages, charging or not" "^FAILED$" \
+        -- env BL_GAUGE_BREAK=tb ./build/linux/test_battery bns "$DATA/bns2000/BS03ENG.BNS" \
+        "$DATA/bns2000/bs03eng_fresh.state"
+else
+    echo "skip  emulator: the battery gauge (Braille 'n Speak 2000): no bns2000/BS03ENG.BNS and its state in $DATA"
+fi
 # ... and the BT worker's reading of the device's battery for it (bt_battery.c; the worker's own check is test_worker.py's,
 # in the BT frontend's below).  The control reads status first: the BT Braille's gauge says "Unknown" on its charger
 check "emulator: the BT device's battery" ./build/linux/test_bt_battery

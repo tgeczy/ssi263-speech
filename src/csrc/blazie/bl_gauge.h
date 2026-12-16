@@ -1,5 +1,7 @@
 /* bl_gauge.h -- the Braille Lite's battery gauge: a Benchmarq bq2010 gas gauge on a single-wire (HDQ) line, as the
- * firmware uses it for the status menu's % ("100 percent not charging").
+ * firmware uses it for the status menu's % ("100 percent not charging").  Every Braille Lite 2000 language and both
+ * Braille 'n Speak 2000s carry the same routines; the English Braille 'n Speak's % runs as the Braille Lite's
+ * (test_battery bns).  The Braille 'n Speak 640 has none.
  *
  * Found by running the English Braille Lite 2000's firmware (port traces of the status menu's %), then read against
  * the bq2010's data sheet ("bq2010 Gas Gauge IC", Benchmarq's revision D of April 1995 as TI serves it: its "Serial

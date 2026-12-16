@@ -160,8 +160,8 @@ by this menu item. The audio buffer still contributes to the delay heard at the 
 
 ## The battery
 
-The Braille Lite's status menu % (34-chord, then dots 1-4-6) says the device's own battery: "41 percent not
-charging", "99 percent charging". The unit asks its gas gauge, a Benchmarq bq2010 on one wire
+The status menu % of the Braille Lite and the Braille 'n Speak 2000 (34-chord, then dots 1-4-6) says the device's own
+battery: "41 percent not charging", "99 percent charging". The unit asks its gas gauge, a Benchmarq bq2010 on one wire
 (`src/csrc/blazie/bl_gauge.h`, from the firmware's port traffic and the gauge's data sheet), and the worker gives the
 gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's power supply class, and charging when
 more than 50 mA flows in. It is read when the unit starts, each time it
