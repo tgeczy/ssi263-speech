@@ -1,10 +1,11 @@
-/* test_battery.c -- the battery gauge of the Braille Lite and the Braille 'n Speak 2000 (../../csrc/blazie/bl_gauge.h):
- * the status menu's % says what the host gives it (emu_battery), as the BT Speak's worker passes on the device's own
- * battery.
+/* test_battery.c -- the battery as the units see it (emu_battery), as the BT Speak's worker passes on the device's own:
+ * the battery gauge of the Braille Lite and the Braille 'n Speak 2000 (../../csrc/blazie/bl_gauge.h), whose status
+ * menu's % says what the host gives it, and the Type 'n Speak's low-battery line.
  *
  *   test_battery unit                    the gauge alone: a command and a write on its line, a reply read back
  *   test_battery bl FIRMWARE STATE       the English Braille Lite: 34-chord (the status menu), then % (dots 1-4-6)
  *   test_battery bns FIRMWARE STATE      the English Braille 'n Speak 2000: the same keys, the same gauge routines
+ *   test_battery tns FIRMWARE            the English Type 'n Speak: its low-battery line (tns_board.h tns_battery_low)
  *
  * What the Braille Lite says is read from its braille display, in braille ASCII: "#ce@3p n *>g+" is 35 percent, not
  * charging; "#ajj@3p *>g+" 100 percent, charging.  The Braille 'n Speak has no display: its words are read from its
@@ -23,12 +24,31 @@
  * Must fail: BL_GAUGE_BREAK=msb, the reply sent most significant bit first (bl_gauge.h bqg_msb_break): the unit test
  * reads the byte reversed and the firmware says the wrong percentages.  BL_GAUGE_BREAK=tb, a break only after the
  * sheet's full 3 ms (bqg_tb_break): the double-speed break is not one, and the % never answers.
+ *
+ * The Type 'n Speak has no gauge, only a low-battery line (E0h bit 1), which emu_battery holds low at 15 percent or
+ * less, not charging.  Its firmware's timer tick notes the line (D40Fh); from each start it may warn five times, a
+ * count at DA35h set at the end of the start (a start held at a question, such as "initialize flash system?" when
+ * its flash fails its check, sets none until it is answered), each time saying its message 35EDh, "battery low.",
+ * about 26 s apart.  Read by running it: a unit started from its factory state, the line low, warns five times and no
+ * more; charging, or at 50 percent, it does not warn.  A warning is the firmware's own count used (physical 41A35h:
+ * CBR 34h) with sound as it is used or just after.
+ *
+ * Must fail: TNS_BATTERY_BREAK=1, the line left high whatever the host says (tns_board.h tns_battery_break): no
+ * warning.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#define _getpid getpid
+#endif
 #include "emu_unit.h"
+#include "tns_setup.h"
 #include "../../csrc/blazie/bl_gauge.h"
+#include "../../csrc/blazie/tns_board.h"
 
 #define RATE 11025
 #define BLOCK (RATE / 50)
@@ -260,18 +280,87 @@ static void firmware_tests(const char *firmware, const char *state)
     emu_destroy(u);
 }
 
+/* ---- the Type 'n Speak's low-battery line ----------------------------------------------------------------------- */
+#define TNS_WARNINGS 0x41A35                 /* the warnings left from this start (logical DA35h, CBR 34h) */
+
+/* the warnings given over that many seconds: the count used, with sound in the same 2 s or the next (the count goes
+   down as the words start, which can be at the end of one) */
+static int warnings(emu_unit *u, double seconds, int *left)
+{
+    const unsigned char *m;
+    int given = 0, waiting = 0, i, k, before, loud;
+    for (i = 0; i < (int)(seconds / 2.0); i++) {
+        emu_memory(u, &m);
+        before = m[TNS_WARNINGS];
+        for (k = 0, loud = 0; k < 2 * 50; k++) {
+            int j;
+            emu_render(u, buf, BLOCK);
+            for (j = 0; j < BLOCK && !loud; j++)
+                loud = buf[j] > 300 || buf[j] < -300;
+        }
+        emu_memory(u, &m);
+        if (waiting && loud)
+            given++, waiting = 0;
+        if (m[TNS_WARNINGS] < before) {
+            if (loud)
+                given++;
+            else
+                waiting = 1;
+        } else
+            waiting = 0;
+    }
+    emu_memory(u, &m);
+    *left = m[TNS_WARNINGS];
+    return given;
+}
+
+static void tns_case(const char *firmware, const char *state, const char *name, int percent, int charging,
+                     double seconds, int want)
+{
+    char err[256], d[160];
+    int given, left;
+    emu_unit *u = emu_create(EMU_TYPE_N_SPEAK, firmware, state, RATE, 0, err, sizeof err);
+    if (!u) {
+        check(name, 0, err);
+        return;
+    }
+    emu_set_flash_timed(u, 0);
+    emu_battery(u, percent, charging);
+    given = warnings(u, seconds, &left);
+    snprintf(d, sizeof d, "%d warning%s in %.0f s, %d left", given, given == 1 ? "" : "s", seconds, left);
+    check(name, given == want, d);
+    emu_destroy(u);
+}
+
+static void tns_tests(const char *firmware)
+{
+    char err[256], state[64];
+    snprintf(state, sizeof state, "test_battery.%d.state", (int)_getpid());
+    if (!tns_factory_setup(firmware, state, err, sizeof err)) {
+        check("the factory start", 0, err);
+        return;
+    }
+    tns_case(firmware, state, "10 percent: five warnings, no more", 10, 0, 170.0, 5);
+    tns_case(firmware, state, "10 percent, charging: none", 10, 1, 40.0, 0);
+    tns_case(firmware, state, "50 percent: none", 50, 0, 40.0, 0);
+    remove(state);
+}
+
 int main(int argc, char **argv)
 {
     const char *brk = getenv("BL_GAUGE_BREAK");
     bqg_msb_break = brk && !strcmp(brk, "msb");
     bqg_tb_break = brk && !strcmp(brk, "tb");
+    tns_battery_break = getenv("TNS_BATTERY_BREAK") != NULL;
     if (argc >= 2 && !strcmp(argv[1], "unit"))
         unit_tests();
+    else if (argc >= 3 && !strcmp(argv[1], "tns"))
+        tns_tests(argv[2]);
     else if (argc >= 4 && (!strcmp(argv[1], "bl") || !strcmp(argv[1], "bns"))) {
         g_ram = !strcmp(argv[1], "bns");
         firmware_tests(argv[2], argv[3]);
     } else {
-        printf("usage: test_battery unit | bl FIRMWARE STATE | bns FIRMWARE STATE\n");
+        printf("usage: test_battery unit | bl FIRMWARE STATE | bns FIRMWARE STATE | tns FIRMWARE\n");
         return 2;
     }
     printf("%s\n", failures ? "FAILED" : "all passed");

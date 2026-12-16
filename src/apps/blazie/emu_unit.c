@@ -27,6 +27,7 @@
 #define STEP_S 0.0005               /* the host's lockstep */
 #define CLOCK_HZ 6144000.0
 #define BATTERY_PERCENT 100         /* the gauge until a host says otherwise (emu_battery): full, not charging */
+#define TNS_LOW_PERCENT 15          /* the Type 'n Speak's low-battery line at this or less, not charging (chosen) */
 
 void ssi_onepole(double *x, int n, double b0, double b1, double a1, double *state);   /* ssi263dsp.c */
 
@@ -520,6 +521,8 @@ void emu_battery(emu_unit *u, int percent, int charging)
 {
     if (u->host)
         bh_battery(u->host, percent < 0 ? 0 : percent, charging != 0);
+    if (u->tns)
+        tns_battery_low(u->tns, percent <= TNS_LOW_PERCENT && !charging);
 }
 
 int emu_double_speed(const emu_unit *u)

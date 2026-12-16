@@ -4,7 +4,7 @@
   test_chords.exe  the chord logic's tests (run_tests runs it)
   test_emu_unit.exe  the unit, headless: boot speech, a chord answered, real-time speed
   test_clock.exe     the clock controller and the keys held while the unit starts (Jayson), headless
-  test_battery.exe   the Braille Lite's battery gauge: the status menu's % says what the host gives it, headless
+  test_battery.exe   the battery as the units see it: the Braille Lite's gauge, the Type 'n Speak's low line, headless
   test_flash.exe     the file flash: the ID check, the erase's time and chirps, files kept; _break, _old: its controls
   test_update.exe    the firmware update into the program flash's second bank, then p-chord l; _break, _single: controls
   test_brand.exe     Blazie's name brander: the owner's name programmed, said, and kept; _nokeep, _break: controls
@@ -159,7 +159,7 @@ def main():
     link("test_emu_unit.exe", [compile_c(os.path.join(HERE, "test_emu_unit.c"), ["-O2"])] + unit)
     # the clock controller and the keys held while the unit starts (Jayson), headless
     link("test_clock.exe", [compile_c(os.path.join(HERE, "test_clock.c"), APP)] + unit)
-    # the Braille Lite's battery gauge (bl_gauge.c), headless
+    # the battery as the units see it (bl_gauge.c, the Type 'n Speak's low-battery line), headless
     link("test_battery.exe", [compile_c(os.path.join(HERE, "test_battery.c"), APP)] + unit)
     # the file flash (test_flash.c), and its control: the boards built with BLAZIE_FLASH_BREAK (the Type 'n Speak's
     # chip answers a 29F040's ID; the Braille Lite's banks all on one 512 KB)

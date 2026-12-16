@@ -164,10 +164,11 @@ The status menu % of the Braille Lite and the Braille 'n Speak 2000 (34-chord, t
 battery: "41 percent not charging", "99 percent charging". The unit asks its gas gauge, a Benchmarq bq2010 on one wire
 (`src/csrc/blazie/bl_gauge.h`, from the firmware's port traffic and the gauge's data sheet), and the worker gives the
 gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's power supply class, and charging when
-more than 50 mA flows in. It is read when the unit starts, each time it
-resumes and every 30 seconds while it runs. Without a battery the unit says 100 percent, not charging, as in the other
-emulators. The Type 'n Speak has no gauge (only a low-battery line, not wired to the device's battery yet), and the
-`bt = native` route of `blazie_emu` does not pass the battery on yet.
+more than 50 mA flows in. It is read when the unit starts, each time it resumes and every 30 seconds while it runs.
+Without a battery the unit says 100 percent, not charging, as in the other emulators. The Type 'n Speak has no gauge,
+only a low-battery line: at 15 percent or less, not charging, it says "battery low." up to five times from each start,
+about 26 seconds apart, as the unit did on its own battery. The `bt = native` route of `blazie_emu` does not pass the
+battery on yet.
 
 ## Double speed and Restart the unit
 

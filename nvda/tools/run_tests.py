@@ -1244,6 +1244,14 @@ if os.path.isfile(CLOCK):
                                 expect_fail=True,
                                 fail_marks=[r"^FAIL with the double-speed upgrade on ",
                                             r"^ok +percentages, charging or not", r"^FAILED$"]))
+        # the Type 'n Speak has no gauge, only a low-battery line: low, it says "battery low." five times from a start
+        if os.path.isfile(TNS_ENG):
+            CHECKS.append(check("Blazie emulator: low-battery line, Type 'n Speak ENG", [BATTERY, "tns", TNS_ENG]))
+            CHECKS.append(check("Blazie emulator: low-battery line CONTROL, Type 'n Speak ENG (the line left high, "
+                                "must fail)", [BATTERY, "tns", TNS_ENG], env={"TNS_BATTERY_BREAK": "1"},
+                                expect_fail=True,
+                                fail_marks=[r"^FAIL 10 percent: five warnings, no more +0 warnings",
+                                            r"^ok +50 percent: none", r"^FAILED$"]))
     # the file flash (src/apps/blazie/test_flash.c; Jayson, Timothy): the Type 'n Speak's ID check passes and its flash
     # is initialised, the erase takes a 29F016's 32 s plus its 14.4 s preprogramming (every byte to 00h first) with the
     # firmware's chirps through the chip, the initialised flash

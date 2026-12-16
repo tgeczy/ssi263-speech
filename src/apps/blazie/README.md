@@ -27,7 +27,7 @@ including the channel left open (hiss or whine) until the firmware clicks it off
 | `build_app.py` | Builds `blazie_emu.exe` and the test programs into `nvda/dist/blazie-emu/` (w64devkit, x64, static), the boards on MAME's Z180 (`../../csrc/cpu/z180_mame.cpp`), with the licence files beside them. |
 | `test_chords.c` | The chord logic. |
 | `test_emu_unit.c` | The unit headless: the boot greeting is heard, a chord is answered (a no-chord run is the control), faster than real time, its key latency, a save under 50 ms; the English Braille Lite's double-speed switch with the upgrade installed and without (`TEST_EMU_DOUBLE_BREAK` the control). |
-| `test_battery.c` | The Braille Lite's battery gauge alone (a read as in its data sheet, a write, the double-speed upgrade's short break), then the English Braille Lite's and Braille 'n Speak 2000's status menu % saying what was set, steadily, and with the upgrade on (the Braille 'n Speak's words read from its RAM). `BL_GAUGE_BREAK` (`msb`, `tb`) puts one bug back for the must-fail controls. |
+| `test_battery.c` | The Braille Lite's battery gauge alone (a read as in its data sheet, a write, the double-speed upgrade's short break), then the English Braille Lite's and Braille 'n Speak 2000's status menu % saying what was set, steadily, and with the upgrade on (the Braille 'n Speak's words read from its RAM); and the Type 'n Speak's low-battery warnings. `TNS_BATTERY_BREAK` leaves its line high. `BL_GAUGE_BREAK` (`msb`, `tb`) puts one bug back for the must-fail controls. |
 | `test_clock.c` | The clock controller alone, then the English Braille Lite and Type 'n Speak setting and reading the time and date with their own commands, the clock going on and kept over a switch-off; and i-chord held through p-chord l's restart. `TEST_CLOCK_BREAK` / `TEST_CLOCK_HOLD_BREAK` put one bug back for run_tests' must-fail controls. |
 | `test_flash.c` | The file flash: the Type 'n Speak's ID check passes and its flash is initialised, the erase takes ~46 s (32 s and the 14.4 s preprogramming) with the firmware's clicks, the flash kept across a save and restart; the Braille Lite's reset erases the same way, and a file moved to flash lands in the 2 MB and survives a restart. `test_flash_break.exe` (the old flash put back), `test_flash_old.exe` (the erase without its preprogramming) and `--break=instant|persist` must fail. |
 | `test_brand.c` | Blazie's name brander (BSNAME.BNS in firmware/blazie/, never in the repo; absent: skipped) on the English Braille Lite: it programs the owner's name at the program flash's 00090h and nothing else, p-chord th then says "owner is" and the name (an unbranded unit only "ok"), and the emulator keeps the name beside the state, puts it back, removes the file when the name is blanked, and takes no name from another firmware's file. `test_brand_nokeep.exe` (`EMU_NO_OWNER_KEEP`: the name not kept, as before) and `test_brand_break.exe` (the program flash's writes dropped) must fail. |
@@ -315,10 +315,13 @@ hour, day or month, while the unit is running.
 
 The Braille Lite's status menu % (34-chord, then dots 1-4-6) asks the unit's battery gauge, a Benchmarq bq2010 on one
 wire (`../../csrc/blazie/bl_gauge.h`: found from the firmware's port traffic, read against the gauge's data sheet). The
-desktop and terminal emulators give it a full battery, not charging: "100 percent not charging". On a BT Speak or
-BT Braille the unit says the device's own battery (`../../platforms/btspeak/README.md`, "The battery"). Before the
-gauge was modelled the unit said 100 percent whatever it was given, and "charging" now and then. The Braille 'n Speak
-2000 asks the same gauge the same way, and says the same.
+desktop and terminal emulators give it a full battery, not charging: "100 percent not charging". On a BT Speak or BT
+Braille the unit says the device's own battery (`../../platforms/btspeak/README.md`, "The battery"). Before the gauge
+was modelled the unit said 100 percent whatever it was given, and "charging" now and then. The Braille 'n Speak 2000
+asks the same gauge the same way, and says the same. The Type 'n Speak has no gauge, only a low-battery line
+(`tns_board.h` `tns_battery_low`): with the battery at 15 percent or less and not charging, its firmware says "battery
+low." up to five times from each start, about 26 seconds apart. On the desktop and terminal emulators, with their full
+battery, the line stays high as before.
 
 ## What the unit keeps
 

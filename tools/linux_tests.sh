@@ -675,6 +675,15 @@ if [ -f "$DATA/bns2000/BS03ENG.BNS" ] && [ -f "$DATA/bns2000/bs03eng_fresh.state
 else
     echo "skip  emulator: the battery gauge (Braille 'n Speak 2000): no bns2000/BS03ENG.BNS and its state in $DATA"
 fi
+# the Type 'n Speak has no gauge, only a low-battery line: low, it says "battery low." five times from a start
+if [ -f "$TNS" ]; then
+    check "emulator: the low-battery line (Type 'n Speak)" ./build/linux/test_battery tns "$TNS"
+    control "emulator: low-battery line CONTROL (the line left high, Type 'n Speak, must fail)" \
+        "^FAIL 10 percent: five warnings, no more +0 warnings" "^ok +50 percent: none" "^FAILED$" \
+        -- env TNS_BATTERY_BREAK=1 ./build/linux/test_battery tns "$TNS"
+else
+    echo "skip  emulator: the low-battery line (Type 'n Speak): no TNSENG.TNS in $DATA"
+fi
 # ... and the BT worker's reading of the device's battery for it (bt_battery.c; the worker's own check is test_worker.py's,
 # in the BT frontend's below).  The control reads status first: the BT Braille's gauge says "Unknown" on its charger
 check "emulator: the BT device's battery" ./build/linux/test_bt_battery
