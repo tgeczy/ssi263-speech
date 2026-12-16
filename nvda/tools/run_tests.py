@@ -1245,23 +1245,28 @@ if os.path.isfile(CLOCK):
                                 fail_marks=[r"^FAIL with the double-speed upgrade on ",
                                             r"^ok +percentages, charging or not", r"^FAILED$"]))
         # the Type 'n Speak has no gauge, only a low-battery line: low, it says "battery low." five times from a start
-        if os.path.isfile(TNS_ENG):
-            CHECKS.append(check("Blazie emulator: low-battery line, Type 'n Speak ENG", [BATTERY, "tns", TNS_ENG]))
-            CHECKS.append(check("Blazie emulator: low-battery line CONTROL, Type 'n Speak ENG (the line left high, "
-                                "must fail)", [BATTERY, "tns", TNS_ENG], env={"TNS_BATTERY_BREAK": "1"},
+        # (English and Spanish: the test finds each firmware's count of warnings from its code)
+        for name in ("TNSENG.TNS", "TNSSPA.TNS"):
+            tfw = os.path.join(os.path.dirname(TNS_ENG), name)
+            if not os.path.isfile(tfw):
+                continue
+            CHECKS.append(check("Blazie emulator: low-battery line, Type 'n Speak %s" % name, [BATTERY, "tns", tfw]))
+            CHECKS.append(check("Blazie emulator: low-battery line CONTROL, Type 'n Speak %s (the line left high, "
+                                "must fail)" % name, [BATTERY, "tns", tfw], env={"TNS_BATTERY_BREAK": "1"},
                                 expect_fail=True,
                                 fail_marks=[r"^FAIL 10 percent: five warnings, no more +0 warnings",
                                             r"^ok +50 percent: none", r"^FAILED$"]))
         # the Braille 'n Speak 640's low-battery line, bit 7 of its keyboard's byte: low, a key brings "battery low."
         for build, fw, st in (("june2003", "BSPENG.BNS", "bspeng_fresh.state"),
-                              ("issue15", "BSPENG.BNS", "bspeng_2000_fresh.state")):
+                              ("issue15", "BSPENG.BNS", "bspeng_2000_fresh.state"),
+                              ("issue15", "bsppla.bns", "bsppla_fresh.state")):
             B640 = [os.path.join(os.path.dirname(os.path.dirname(HERE)), "firmware", "blazie", "bns640", build, f)
                     for f in (fw, st)]
             if all(os.path.isfile(f) for f in B640):
-                CHECKS.append(check("Blazie emulator: low-battery line, Braille 'n Speak 640 %s" % build,
+                CHECKS.append(check("Blazie emulator: low-battery line, Braille 'n Speak 640 %s/%s" % (build, fw),
                                     [BATTERY, "bns640"] + B640))
-                CHECKS.append(check("Blazie emulator: low-battery line CONTROL, Braille 'n Speak 640 %s (the line "
-                                    "left clear, must fail)" % build, [BATTERY, "bns640"] + B640,
+                CHECKS.append(check("Blazie emulator: low-battery line CONTROL, Braille 'n Speak 640 %s/%s (the "
+                                    "line left clear, must fail)" % (build, fw), [BATTERY, "bns640"] + B640,
                                     env={"BL_BATTERY_LOW_BREAK": "1"}, expect_fail=True,
                                     fail_marks=[r"^FAIL 10 percent: a key, then a warning +0 warnings",
                                                 r"^ok +50 percent: none", r"^FAILED$"]))

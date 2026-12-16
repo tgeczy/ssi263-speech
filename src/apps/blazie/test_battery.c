@@ -5,8 +5,8 @@
  *   test_battery unit                    the gauge alone: a command and a write on its line, a reply read back
  *   test_battery bl FIRMWARE STATE       the English Braille Lite: 34-chord (the status menu), then % (dots 1-4-6)
  *   test_battery bns FIRMWARE STATE      the English Braille 'n Speak 2000: the same keys, the same gauge routines
- *   test_battery tns FIRMWARE            the English Type 'n Speak: its low-battery line (tns_board.h tns_battery_low)
- *   test_battery bns640 FIRMWARE STATE   the English Braille 'n Speak 640: its low-battery line (bl_board.h
+ *   test_battery tns FIRMWARE            a Type 'n Speak: its low-battery line (tns_board.h tns_battery_low)
+ *   test_battery bns640 FIRMWARE STATE   a Braille 'n Speak 640: its low-battery line (bl_board.h
  *                                        bl_battery_low)
  *
  * What the Braille Lite says is read from its braille display, in braille ASCII: "#ce@3p n *>g+" is 35 percent, not
@@ -29,11 +29,12 @@
  *
  * The Type 'n Speak has no gauge, only a low-battery line (E0h bit 1), which emu_battery holds low at 15 percent or
  * less, not charging.  Its firmware's timer tick notes the line (D40Fh); from each start it may warn five times, a
- * count at DA35h set at the end of the start (a start held at a question, such as "initialize flash system?" when
- * its flash fails its check, sets none until it is answered), each time saying its message 35EDh, "battery low.",
- * about 26 s apart.  Read by running it: a unit started from its factory state, the line low, warns five times and no
- * more; charging, or at 50 percent, it does not warn.  A warning is the firmware's own count used, with sound as it is
- * used or just after (the count's place read from the firmware: warning_count).
+ * count at DA35h set at the end of the start (a start held at a question, such as "initialize flash system?" when its
+ * flash fails its check, sets none until it is answered), each time saying "battery low." (the English unit's message
+ * 35EDh), about 26 s apart.  Read by running it, the English and the Spanish: a unit started from its factory state,
+ * the line low, warns five times and no more; charging, or at 50 percent, it does not warn.  A warning is the
+ * firmware's own count used, with sound as it is used or just after (the count's place read from the firmware:
+ * warning_count).
  *
  * Must fail: TNS_BATTERY_BREAK=1, the line left high whatever the host says (tns_board.h tns_battery_break): no
  * warning.
@@ -41,9 +42,9 @@
  * The Braille 'n Speak 640 has no gauge either: its line is bit 7 of the keyboard's byte (port 40h), which its key
  * routine reads with each key.  Set, the firmware notes it (D40Fh) and adds "battery low." to what the key says, then
  * gives one of its counted warnings (a count of five, at DA79h in the June 2003 build) within seconds; the next key
- * notes it again.  Read by running it, both English builds: from the factory state, the line low, a key (34-chord)
- * brings one warning; charging, or at 50 percent, none.  Must fail: BL_BATTERY_LOW_BREAK=1, the line left clear
- * (bl_board.h bl_battery_low_break): no warning.
+ * notes it again.  Read by running it, both English builds and the Polish: from the factory state, the line low, a key
+ * (34-chord) brings one warning; charging, or at 50 percent, none.  Must fail: BL_BATTERY_LOW_BREAK=1, the line left
+ * clear (bl_board.h bl_battery_low_break): no warning.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -294,31 +295,29 @@ static long g_warnings;                      /* where the firmware keeps its cou
 
 /* That count's physical address, read from the firmware itself: where it says "battery low." it loads the count,
    returns at 0, and stores it less one before the message (LD A,(nn); OR A; RET Z; DEC A; LD (nn),A; LD DE,msg; CALL)
-   -- DA35h in the Type 'n Speak, DA79h and DA2Fh in the 640's June 2003 and September 2000 builds.  The message is
-   the string's place in the image, less 3C000h (both files carry a 3000h-byte header before the image); the count is
-   in common area 1, at CBR 34h.  -1: not found */
+   -- DA35h in both Type 'n Speaks, DA79h and DA2Fh in the 640's June 2003 and September 2000 builds, DA2Fh in the
+   Polish 640.  The sequence occurs once in each image (every Blazie firmware here was searched), so it is taken
+   whatever the message, which is in the unit's own language.  The count is in common area 1, at CBR 34h.  -1: not
+   found, or found more than once */
 static long warning_count(const char *firmware)
 {
-    static const char said[] = "battery low.";
     unsigned char *d;
-    long n, i, at = -1, msg, found = -1;
+    long n, i, found = -1;
+    int hits = 0;
     FILE *f = fopen(firmware, "rb");
     if (!f)
         return -1;
     d = (unsigned char *)malloc(1 << 20);
     n = d ? (long)fread(d, 1, 1 << 20, f) : 0;
     fclose(f);
-    for (i = 0; i + (long)sizeof said - 1 <= n && at < 0; i++)
-        if (!memcmp(d + i, said, sizeof said - 1))
-            at = i;
-    msg = at - 0x3000 - 0x3C000;
-    for (i = 0; at >= 0 && i + 13 <= n && found < 0; i++)
+    for (i = 0; i + 13 <= n; i++)
         if (d[i] == 0x3A && d[i + 3] == 0xB7 && d[i + 4] == 0xC8 && d[i + 5] == 0x3D && d[i + 6] == 0x32 &&
-            d[i + 7] == d[i + 1] && d[i + 8] == d[i + 2] && d[i + 9] == 0x11 && d[i + 10] == (msg & 0xFF) &&
-            d[i + 11] == ((msg >> 8) & 0xFF) && d[i + 12] == 0xCD)
+            d[i + 7] == d[i + 1] && d[i + 8] == d[i + 2] && d[i + 9] == 0x11 && d[i + 12] == 0xCD) {
             found = 0x34000L + (d[i + 1] | d[i + 2] << 8);
+            hits++;
+        }
     free(d);
-    return found;
+    return hits == 1 ? found : -1;
 }
 
 /* the warnings given over that many seconds: the count used (at g_warnings), with sound in the same 2 s or the next

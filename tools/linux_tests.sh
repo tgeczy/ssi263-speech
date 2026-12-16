@@ -675,26 +675,30 @@ if [ -f "$DATA/bns2000/BS03ENG.BNS" ] && [ -f "$DATA/bns2000/bs03eng_fresh.state
 else
     echo "skip  emulator: the battery gauge (Braille 'n Speak 2000): no bns2000/BS03ENG.BNS and its state in $DATA"
 fi
-# the Type 'n Speak has no gauge, only a low-battery line: low, it says "battery low." five times from a start
-if [ -f "$TNS" ]; then
-    check "emulator: the low-battery line (Type 'n Speak)" ./build/linux/test_battery tns "$TNS"
-    control "emulator: low-battery line CONTROL (the line left high, Type 'n Speak, must fail)" \
-        "^FAIL 10 percent: five warnings, no more +0 warnings" "^ok +50 percent: none" "^FAILED$" \
-        -- env TNS_BATTERY_BREAK=1 ./build/linux/test_battery tns "$TNS"
-else
-    echo "skip  emulator: the low-battery line (Type 'n Speak): no TNSENG.TNS in $DATA"
-fi
+# the Type 'n Speak has no gauge, only a low-battery line: low, it says "battery low." five times from a start (the
+# English and Spanish units: the test finds each firmware's count of warnings from its code)
+for tfw in "$TNS" "$(dirname "$TNS")/TNSSPA.TNS"; do
+    t="$(basename "$tfw")"
+    if [ -f "$tfw" ]; then
+        check "emulator: the low-battery line (Type 'n Speak, $t)" ./build/linux/test_battery tns "$tfw"
+        control "emulator: low-battery line CONTROL (the line left high, Type 'n Speak, $t, must fail)" \
+            "^FAIL 10 percent: five warnings, no more +0 warnings" "^ok +50 percent: none" "^FAILED$" \
+            -- env TNS_BATTERY_BREAK=1 ./build/linux/test_battery tns "$tfw"
+    else
+        echo "skip  emulator: the low-battery line (Type 'n Speak, $t): no $tfw"
+    fi
+done
 # the Braille 'n Speak 640's low-battery line, bit 7 of its keyboard's byte: low, a key brings "battery low."
-for b640 in june2003/BSPENG.BNS:june2003/bspeng_fresh.state issue15/BSPENG.BNS:issue15/bspeng_2000_fresh.state; do
-    fw="$DATA/bns640/${b640%%:*}"; st="$DATA/bns640/${b640#*:}"
+for b640 in june2003/BSPENG.BNS:june2003/bspeng_fresh.state issue15/BSPENG.BNS:issue15/bspeng_2000_fresh.state \
+        issue15/bsppla.bns:issue15/bsppla_fresh.state; do
+    fw="$DATA/bns640/${b640%%:*}"; st="$DATA/bns640/${b640#*:}"; t="${b640%%:*}"
     if [ -f "$fw" ] && [ -f "$st" ]; then
-        check "emulator: the low-battery line (Braille 'n Speak 640, ${b640%%/*})" ./build/linux/test_battery bns640 \
-            "$fw" "$st"
-        control "emulator: low-battery line CONTROL (line left clear, Braille 'n Speak 640, ${b640%%/*}, must fail)" \
+        check "emulator: the low-battery line (Braille 'n Speak 640, $t)" ./build/linux/test_battery bns640 "$fw" "$st"
+        control "emulator: low-battery line CONTROL (line left clear, Braille 'n Speak 640, $t, must fail)" \
             "^FAIL 10 percent: a key, then a warning +0 warnings" "^ok +50 percent: none" "^FAILED$" \
             -- env BL_BATTERY_LOW_BREAK=1 ./build/linux/test_battery bns640 "$fw" "$st"
     else
-        echo "skip  emulator: the low-battery line (Braille 'n Speak 640, ${b640%%/*}): no $fw and its state"
+        echo "skip  emulator: the low-battery line (Braille 'n Speak 640, $t): no $fw and its state"
     fi
 done
 # ... and the BT worker's reading of the device's battery for it (bt_battery.c; the worker's own check is test_worker.py's,
