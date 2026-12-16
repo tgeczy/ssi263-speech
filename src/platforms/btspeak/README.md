@@ -167,8 +167,9 @@ gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's 
 more than 50 mA flows in. It is read when the unit starts, each time it resumes and every 30 seconds while it runs.
 Without a battery the unit says 100 percent, not charging, as in the other emulators. The Type 'n Speak has no gauge,
 only a low-battery line: at 15 percent or less, not charging, it says "battery low." up to five times from each start,
-about 26 seconds apart, as the unit did on its own battery. The `bt = native` route of `blazie_emu` does not pass the
-battery on yet.
+about 26 seconds apart, as the unit did on its own battery. The Braille 'n Speak 640 has the same kind of line, read
+with each key: low, it says "battery low." with the next key you press. The `bt = native` route of `blazie_emu` does not
+pass the battery on yet.
 
 ## Double speed and Restart the unit
 

@@ -1252,6 +1252,19 @@ if os.path.isfile(CLOCK):
                                 expect_fail=True,
                                 fail_marks=[r"^FAIL 10 percent: five warnings, no more +0 warnings",
                                             r"^ok +50 percent: none", r"^FAILED$"]))
+        # the Braille 'n Speak 640's low-battery line, bit 7 of its keyboard's byte: low, a key brings "battery low."
+        for build, fw, st in (("june2003", "BSPENG.BNS", "bspeng_fresh.state"),
+                              ("issue15", "BSPENG.BNS", "bspeng_2000_fresh.state")):
+            B640 = [os.path.join(os.path.dirname(os.path.dirname(HERE)), "firmware", "blazie", "bns640", build, f)
+                    for f in (fw, st)]
+            if all(os.path.isfile(f) for f in B640):
+                CHECKS.append(check("Blazie emulator: low-battery line, Braille 'n Speak 640 %s" % build,
+                                    [BATTERY, "bns640"] + B640))
+                CHECKS.append(check("Blazie emulator: low-battery line CONTROL, Braille 'n Speak 640 %s (the line "
+                                    "left clear, must fail)" % build, [BATTERY, "bns640"] + B640,
+                                    env={"BL_BATTERY_LOW_BREAK": "1"}, expect_fail=True,
+                                    fail_marks=[r"^FAIL 10 percent: a key, then a warning +0 warnings",
+                                                r"^ok +50 percent: none", r"^FAILED$"]))
     # the file flash (src/apps/blazie/test_flash.c; Jayson, Timothy): the Type 'n Speak's ID check passes and its flash
     # is initialised, the erase takes a 29F016's 32 s plus its 14.4 s preprogramming (every byte to 00h first) with the
     # firmware's chirps through the chip, the initialised flash

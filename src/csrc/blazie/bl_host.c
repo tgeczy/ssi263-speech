@@ -1200,6 +1200,11 @@ void bh_battery(bl_host *h, int percent, int charging)
     bl_battery(h->unit, percent, charging);
 }
 
+void bh_battery_low(bl_host *h, int low)
+{
+    bl_battery_low(h->unit, low);
+}
+
 /* ---- the emulator's: keys held down, the clock controller (bl_board.h); the drivers never call these ---------- */
 void bh_keys_down(bl_host *h, int bits)
 {

@@ -87,6 +87,7 @@ struct bl_unit {
     unsigned char live_keys[16];             /* bl_key: chords pressed live, delivered one per boundary when free */
     int n_live_keys;
     bq_gauge gauge;                          /* the battery gauge on A0h bit 5 and 81h bit 3 (bl_battery) */
+    int battery_low;                         /* bl_battery_low: the Braille 'n Speak 640's 40h bit 7 set */
     unsigned char port_e0, port_a0;
     bl_serial_line *line;                    /* bl_serial_attach: the serial port carried to a real port */
     unsigned site_release;
@@ -307,6 +308,11 @@ static uint8_t io_read(void *ctx, uint16_t Port)
         u->boot_phase = 0;
         z180_set_irq(u->cpu, Z180_INT2, 0);
     }
+    /* The Braille 'n Speak 640's low-battery line: bit 7 of the keyboard's byte, which its key routine reads with the
+       key (0A92h: set, it says "battery low."); every other read of 40h masks it off.  The 2000s carry the same test
+       and jump past it -- on the Braille Lite the bit is the advance bar, and their battery is the gauge's. */
+    if (p == 0x40 && u->model == BL_MODEL_BNS640 && u->battery_low && !bl_battery_low_break)
+        v |= 0x80;
     return v;
 }
 
@@ -898,6 +904,11 @@ void bl_battery(bl_unit *u, int percent, int charging)
         bqg_on(&u->gauge, 1);
 }
 
+void bl_battery_low(bl_unit *u, int low)
+{
+    u->battery_low = low ? 1 : 0;
+}
+
 int bl_ccr(const bl_unit *u)
 {
     return z180_ccr(u->cpu);
@@ -923,6 +934,7 @@ void bl_hold(bl_unit *u, int chord)
 int bl_keys_break;
 int bl_bus_break;
 int bl_ram_break;
+int bl_battery_low_break;
 
 int bl_starts(const bl_unit *u)
 {

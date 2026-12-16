@@ -156,8 +156,9 @@ int emu_double_speed(const emu_unit *u);
 int emu_double_speed_now(const emu_unit *u);
 /* The battery: percent 0-100 (more is 100), and charging or not.  A unit starts at 100, not charging; a host with a
    real battery passes its own (the BT Speak's worker).  The Braille Lite's battery gauge (../../csrc/blazie/bl_gauge.h)
-   is what its status menu's % (dots 1-4-6) says.  The Type 'n Speak has only a low-battery line, held low at 15 or
-   less, not charging (tns_board.h tns_battery_low): it then says "battery low." up to five times from each start. */
+   is what its status menu's % (dots 1-4-6) says.  The Type 'n Speak and the Braille 'n Speak 640 have only a
+   low-battery line, held low at 15 or less, not charging (tns_board.h tns_battery_low, bl_board.h bl_battery_low):
+   they then say "battery low." -- the Type 'n Speak up to five times from each start, the 640 at a key. */
 void emu_battery(emu_unit *u, int percent, int charging);
 /* chip time in seconds (tests) */
 double emu_time(const emu_unit *u);

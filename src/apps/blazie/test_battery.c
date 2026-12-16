@@ -6,6 +6,8 @@
  *   test_battery bl FIRMWARE STATE       the English Braille Lite: 34-chord (the status menu), then % (dots 1-4-6)
  *   test_battery bns FIRMWARE STATE      the English Braille 'n Speak 2000: the same keys, the same gauge routines
  *   test_battery tns FIRMWARE            the English Type 'n Speak: its low-battery line (tns_board.h tns_battery_low)
+ *   test_battery bns640 FIRMWARE STATE   the English Braille 'n Speak 640: its low-battery line (bl_board.h
+ *                                        bl_battery_low)
  *
  * What the Braille Lite says is read from its braille display, in braille ASCII: "#ce@3p n *>g+" is 35 percent, not
  * charging; "#ajj@3p *>g+" 100 percent, charging.  The Braille 'n Speak has no display: its words are read from its
@@ -30,11 +32,18 @@
  * count at DA35h set at the end of the start (a start held at a question, such as "initialize flash system?" when
  * its flash fails its check, sets none until it is answered), each time saying its message 35EDh, "battery low.",
  * about 26 s apart.  Read by running it: a unit started from its factory state, the line low, warns five times and no
- * more; charging, or at 50 percent, it does not warn.  A warning is the firmware's own count used (physical 41A35h:
- * CBR 34h) with sound as it is used or just after.
+ * more; charging, or at 50 percent, it does not warn.  A warning is the firmware's own count used, with sound as it is
+ * used or just after (the count's place read from the firmware: warning_count).
  *
  * Must fail: TNS_BATTERY_BREAK=1, the line left high whatever the host says (tns_board.h tns_battery_break): no
  * warning.
+ *
+ * The Braille 'n Speak 640 has no gauge either: its line is bit 7 of the keyboard's byte (port 40h), which its key
+ * routine reads with each key.  Set, the firmware notes it (D40Fh) and adds "battery low." to what the key says, then
+ * gives one of its counted warnings (a count of five, at DA79h in the June 2003 build) within seconds; the next key
+ * notes it again.  Read by running it, both English builds: from the factory state, the line low, a key (34-chord)
+ * brings one warning; charging, or at 50 percent, none.  Must fail: BL_BATTERY_LOW_BREAK=1, the line left clear
+ * (bl_board.h bl_battery_low_break): no warning.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -281,17 +290,46 @@ static void firmware_tests(const char *firmware, const char *state)
 }
 
 /* ---- the Type 'n Speak's low-battery line ----------------------------------------------------------------------- */
-#define TNS_WARNINGS 0x41A35                 /* the warnings left from this start (logical DA35h, CBR 34h) */
+static long g_warnings;                      /* where the firmware keeps its count of warnings left (warning_count) */
 
-/* the warnings given over that many seconds: the count used, with sound in the same 2 s or the next (the count goes
-   down as the words start, which can be at the end of one) */
+/* That count's physical address, read from the firmware itself: where it says "battery low." it loads the count,
+   returns at 0, and stores it less one before the message (LD A,(nn); OR A; RET Z; DEC A; LD (nn),A; LD DE,msg; CALL)
+   -- DA35h in the Type 'n Speak, DA79h and DA2Fh in the 640's June 2003 and September 2000 builds.  The message is
+   the string's place in the image, less 3C000h (both files carry a 3000h-byte header before the image); the count is
+   in common area 1, at CBR 34h.  -1: not found */
+static long warning_count(const char *firmware)
+{
+    static const char said[] = "battery low.";
+    unsigned char *d;
+    long n, i, at = -1, msg, found = -1;
+    FILE *f = fopen(firmware, "rb");
+    if (!f)
+        return -1;
+    d = (unsigned char *)malloc(1 << 20);
+    n = d ? (long)fread(d, 1, 1 << 20, f) : 0;
+    fclose(f);
+    for (i = 0; i + (long)sizeof said - 1 <= n && at < 0; i++)
+        if (!memcmp(d + i, said, sizeof said - 1))
+            at = i;
+    msg = at - 0x3000 - 0x3C000;
+    for (i = 0; at >= 0 && i + 13 <= n && found < 0; i++)
+        if (d[i] == 0x3A && d[i + 3] == 0xB7 && d[i + 4] == 0xC8 && d[i + 5] == 0x3D && d[i + 6] == 0x32 &&
+            d[i + 7] == d[i + 1] && d[i + 8] == d[i + 2] && d[i + 9] == 0x11 && d[i + 10] == (msg & 0xFF) &&
+            d[i + 11] == ((msg >> 8) & 0xFF) && d[i + 12] == 0xCD)
+            found = 0x34000L + (d[i + 1] | d[i + 2] << 8);
+    free(d);
+    return found;
+}
+
+/* the warnings given over that many seconds: the count used (at g_warnings), with sound in the same 2 s or the next
+   (the count goes down as the words start, which can be at the end of one) */
 static int warnings(emu_unit *u, double seconds, int *left)
 {
     const unsigned char *m;
     int given = 0, waiting = 0, i, k, before, loud;
     for (i = 0; i < (int)(seconds / 2.0); i++) {
         emu_memory(u, &m);
-        before = m[TNS_WARNINGS];
+        before = m[g_warnings];
         for (k = 0, loud = 0; k < 2 * 50; k++) {
             int j;
             emu_render(u, buf, BLOCK);
@@ -301,7 +339,7 @@ static int warnings(emu_unit *u, double seconds, int *left)
         emu_memory(u, &m);
         if (waiting && loud)
             given++, waiting = 0;
-        if (m[TNS_WARNINGS] < before) {
+        if (m[g_warnings] < before) {
             if (loud)
                 given++;
             else
@@ -310,7 +348,7 @@ static int warnings(emu_unit *u, double seconds, int *left)
             waiting = 0;
     }
     emu_memory(u, &m);
-    *left = m[TNS_WARNINGS];
+    *left = m[g_warnings];
     return given;
 }
 
@@ -335,6 +373,10 @@ static void tns_case(const char *firmware, const char *state, const char *name, 
 static void tns_tests(const char *firmware)
 {
     char err[256], state[64];
+    if ((g_warnings = warning_count(firmware)) < 0) {
+        check("its warning found in the firmware", 0, firmware);
+        return;
+    }
     snprintf(state, sizeof state, "test_battery.%d.state", (int)_getpid());
     if (!tns_factory_setup(firmware, state, err, sizeof err)) {
         check("the factory start", 0, err);
@@ -346,21 +388,56 @@ static void tns_tests(const char *firmware)
     remove(state);
 }
 
+static void bns640_case(const char *firmware, const char *state, const char *name, int percent, int charging, int want)
+{
+    char err[256], d[160];
+    int given, left;
+    emu_unit *u = emu_create(EMU_BRAILLE_LITE, firmware, state, RATE, 0, err, sizeof err);
+    if (!u) {
+        check(name, 0, err);
+        return;
+    }
+    emu_set_flash_timed(u, 0);
+    run(u, 8.0);
+    emu_battery(u, percent, charging);
+    run(u, 10.0);                            /* the line alone: nothing until a key */
+    emu_key(u, 0x4C);                        /* 34-chord */
+    given = warnings(u, 30.0, &left);
+    snprintf(d, sizeof d, "%d warning%s in 30 s after a key, %d left", given, given == 1 ? "" : "s", left);
+    check(name, given == want, d);
+    emu_destroy(u);
+}
+
+static void bns640_tests(const char *firmware, const char *state)
+{
+    if ((g_warnings = warning_count(firmware)) < 0) {
+        check("its warning found in the firmware", 0, firmware);
+        return;
+    }
+    bns640_case(firmware, state, "10 percent: a key, then a warning", 10, 0, 1);
+    bns640_case(firmware, state, "10 percent, charging: none", 10, 1, 0);
+    bns640_case(firmware, state, "50 percent: none", 50, 0, 0);
+}
+
 int main(int argc, char **argv)
 {
     const char *brk = getenv("BL_GAUGE_BREAK");
     bqg_msb_break = brk && !strcmp(brk, "msb");
     bqg_tb_break = brk && !strcmp(brk, "tb");
     tns_battery_break = getenv("TNS_BATTERY_BREAK") != NULL;
+    bl_battery_low_break = getenv("BL_BATTERY_LOW_BREAK") != NULL;
     if (argc >= 2 && !strcmp(argv[1], "unit"))
         unit_tests();
     else if (argc >= 3 && !strcmp(argv[1], "tns"))
         tns_tests(argv[2]);
+    else if (argc >= 4 && !strcmp(argv[1], "bns640"))
+        bns640_tests(argv[2], argv[3]);
     else if (argc >= 4 && (!strcmp(argv[1], "bl") || !strcmp(argv[1], "bns"))) {
         g_ram = !strcmp(argv[1], "bns");
         firmware_tests(argv[2], argv[3]);
     } else {
-        printf("usage: test_battery unit | bl FIRMWARE STATE | bns FIRMWARE STATE | tns FIRMWARE\n");
+        printf("usage: test_battery unit | bl FIRMWARE STATE | bns FIRMWARE STATE | tns FIRMWARE |\n"
+               "       bns640 FIRMWARE STATE\n");
         return 2;
     }
     printf("%s\n", failures ? "FAILED" : "all passed");

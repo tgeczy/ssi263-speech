@@ -42,7 +42,8 @@ void bl_destroy(bl_unit *u);
    the clock controller on the CSI/O and the 8255's port C bit 4, the 2 MB file flash -- the same memory test and the
    same prompts at the same points; only the display's traffic is missing (the Braille Lite clocks it through the
    8255's port C bits 0-2, about 6000 control words in its first 30 million instructions; the Braille 'n Speak writes
-   six, its clock controller's bit alone).  Port 40h bit 7 (the advance bar on the Braille Lite) is never used. */
+   six, its clock controller's bit alone).  Port 40h bit 7 (the advance bar on the Braille Lite) is not used by the
+   2000s; on the Braille 'n Speak 640 it is the low-battery line (bl_battery_low). */
 #define BL_MODEL_BRAILLE_LITE 0      /* Braille Lite 2000 */
 #define BL_MODEL_BNS2000 1           /* Braille 'n Speak 2000 */
 #define BL_MODEL_BNS640 2            /* Braille 'n Speak 640: no display, an OKI M6242B clock at 60h-6Fh (bl_rtc6242.h)
@@ -116,6 +117,9 @@ unsigned long long bl_latch_catches(const bl_unit *u);
 /* the battery gauge (bl_gauge.h): what the status menu's % says, 0-100, and whether the battery is charging;
    percent -1 (the default) takes the gauge away: the % then waits forever for it */
 void bl_battery(bl_unit *u, int percent, int charging);
+/* the low-battery line: 1 low, 0 good (the start).  Only the Braille 'n Speak 640 has one (port 40h bit 7): low, it
+   says "battery low." (test_battery bns640); on the other models it changes nothing */
+void bl_battery_low(bl_unit *u, int low);
 /* a braille chord held down at power-on (bns --hold): port 40h reads it (chord & 7Fh) until the firmware reaches the
    point where it waits for the keys' release, or a key is pressed.  Call before the first bl_boot. */
 void bl_hold(bl_unit *u, int chord);
@@ -200,6 +204,9 @@ extern int bl_bus_break;
 /* Tests' must-fail control (an app never sets it): nonzero, bl_save_state keeps only the RAM's first 256 KB, as
    before the fix: files the firmware put at 80000h and above are lost (test_ram_full.c) */
 extern int bl_ram_break;
+/* Tests' must-fail control (an app never sets it): nonzero, the Braille 'n Speak 640's low-battery line stays clear
+   whatever bl_battery_low says (the board before it was wired) */
+extern int bl_battery_low_break;
 
 #ifdef __cplusplus
 }
