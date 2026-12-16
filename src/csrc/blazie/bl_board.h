@@ -115,7 +115,8 @@ void bl_set_latch_gap(bl_unit *u, double us);
 double bl_latch_gap(const bl_unit *u);
 unsigned long long bl_latch_catches(const bl_unit *u);
 /* the battery gauge (bl_gauge.h): what the status menu's % says, 0-100, and whether the battery is charging;
-   percent -1 (the default) takes the gauge away: the % then waits forever for it */
+   percent -1 (the default) takes the gauge away: the % then waits forever for it.  The Braille 'n Speak 640 has none:
+   no effect (its battery is bl_battery_low) */
 void bl_battery(bl_unit *u, int percent, int charging);
 /* the low-battery line: 1 low, 0 good (the start).  Only the Braille 'n Speak 640 has one (port 40h bit 7): low, it
    says "battery low." (test_battery bns640); on the other models it changes nothing */

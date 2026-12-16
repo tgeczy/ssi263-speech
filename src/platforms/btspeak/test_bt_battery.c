@@ -1,11 +1,13 @@
 /* test_bt_battery.c -- the device's battery as the worker reads it (bt_battery.h), from power_supply folders made
  * here: a BT Braille's MAX17260 (its driver says "Unknown" in status whatever the charger does, so charging is its
- * current), a battery with status only, a mains supply alone, and the odd readings.
+ * current), a Bluetooth keyboard's battery (scope Device: never the device's), a battery with status only, a mains
+ * supply alone, and the odd readings.
  *
  *   test_bt_battery
  *
  * Must fail: BT_BATTERY_BREAK=status, status read first (btb_status_break): the BT Braille on its charger reads as not
- * charging.
+ * charging.  BT_BATTERY_BREAK=scope, a peripheral's battery taken (btb_scope_break): the keyboard's alone is read as
+ * the device's.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +62,7 @@ int main(void)
 {
     const char *brk = getenv("BT_BATTERY_BREAK"), *tmp = getenv("TMPDIR");
     btb_status_break = brk && !strcmp(brk, "status");
+    btb_scope_break = brk && !strcmp(brk, "scope");
     snprintf(root, sizeof root, "%s/test_bt_battery.XXXXXX", tmp && *tmp ? tmp : "/tmp");
     if (!mkdtemp(root)) {
         printf("FAIL cannot make a folder under %s\n", tmp && *tmp ? tmp : "/tmp");
@@ -79,6 +82,20 @@ int main(void)
     expect("BT Braille at rest (under 50 mA in)", 1, 41, 0);
     put("max170xx_battery", "capacity", "");
     expect("an empty capacity (the gauge's bad state)", 0, 0, 0);
+    clear();
+
+    /* a Bluetooth keyboard's battery (scope Device): never the device's, alone or beside it, whatever the order the
+       folder lists them in */
+    put("hid-00:11:22:33:44:55-battery", "type", "Battery");
+    put("hid-00:11:22:33:44:55-battery", "scope", "Device");
+    put("hid-00:11:22:33:44:55-battery", "capacity", "20");
+    put("hid-00:11:22:33:44:55-battery", "status", "Discharging");
+    expect("a Bluetooth keyboard's battery alone", 0, 0, 0);
+    put("max170xx_battery", "type", "Battery");
+    put("max170xx_battery", "scope", "System");
+    put("max170xx_battery", "capacity", "73");
+    put("max170xx_battery", "current_now", "-690937");
+    expect("the device's beside a keyboard's", 1, 73, 0);
     clear();
 
     /* a battery with status only (no current_now), beside a mains supply */

@@ -7,6 +7,7 @@
 #include "bt_battery.h"
 
 int btb_status_break;
+int btb_scope_break;
 
 /* one line of a supply's attribute, its newline dropped; 0 when it has none */
 static int attr(const char *root, const char *supply, const char *name, char *out, int cap)
@@ -37,6 +38,10 @@ int btb_read(const char *root, int *percent, int *charging)
     while (!found && (e = readdir(d))) {
         long cap;
         if (e->d_name[0] == '.' || !attr(root, e->d_name, "type", v, sizeof v) || strcmp(v, "Battery"))
+            continue;
+        /* a peripheral's battery (a Bluetooth keyboard's or headset's, hid-...-battery) is a Battery too, scope
+           "Device": never the device's own, which says "System" or nothing */
+        if (!btb_scope_break && attr(root, e->d_name, "scope", v, sizeof v) && !strcmp(v, "Device"))
             continue;
         if (!attr(root, e->d_name, "capacity", v, sizeof v))
             continue;

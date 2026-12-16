@@ -163,13 +163,14 @@ by this menu item. The audio buffer still contributes to the delay heard at the 
 The status menu % of the Braille Lite and the Braille 'n Speak 2000 (34-chord, then dots 1-4-6) says the device's own
 battery: "41 percent not charging", "99 percent charging". The unit asks its gas gauge, a Benchmarq bq2010 on one wire
 (`src/csrc/blazie/bl_gauge.h`, from the firmware's port traffic and the gauge's data sheet), and the worker gives the
-gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's power supply class, and charging when
-more than 50 mA flows in. It is read when the unit starts, each time it resumes and every 30 seconds while it runs.
-Without a battery the unit says 100 percent, not charging, as in the other emulators. The Type 'n Speak has no gauge,
-only a low-battery line: at 15 percent or less, not charging, it says "battery low." up to five times from each start,
-about 26 seconds apart, as the unit did on its own battery. The Braille 'n Speak 640 has the same kind of line, read
-with each key: low, it says "battery low." with the next key you press. The `bt = native` route of `blazie_emu` does not
-pass the battery on yet.
+gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's power supply class (the device's own: a
+connected Bluetooth keyboard's or headset's battery is listed there too, and passed over), and charging when more than
+50 mA flows in. It is read when the unit starts, each time it resumes and every 30 seconds while it runs. Without a
+battery the unit says 100 percent, not charging, as in the other emulators. The Type 'n Speak has no gauge, only a
+low-battery line: at 15 percent or less, not charging, it says "battery low." up to five times from each start, about 26
+seconds apart, as the unit did on its own battery. The Braille 'n Speak 640 has the same kind of line, read with each
+key: low, it says "battery low." with the next key you press. The `bt = native` route of `blazie_emu` does not pass the
+battery on yet.
 
 ## Double speed and Restart the unit
 

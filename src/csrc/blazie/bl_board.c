@@ -890,6 +890,8 @@ int bl_flash_busy(const bl_unit *u, unsigned long *chip_erases, unsigned long *s
 
 void bl_battery(bl_unit *u, int percent, int charging)
 {
+    if (u->model == BL_MODEL_BNS640)
+        return;                              /* no gauge: its firmware has no routines for one, and never reads 81h */
     if (percent < 0) {
         bqg_on(&u->gauge, 0);
         return;

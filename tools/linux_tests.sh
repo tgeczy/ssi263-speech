@@ -707,6 +707,9 @@ check "emulator: the BT device's battery" ./build/linux/test_bt_battery
 control "emulator: the BT device's battery CONTROL (status first, must fail)" \
     "^FAIL BT Braille on its charger +99%, not charging" "^ok +status only: Charging" "^FAILED$" \
     -- env BT_BATTERY_BREAK=status ./build/linux/test_bt_battery
+control "emulator: the BT device's battery CONTROL (a Bluetooth keyboard's taken, must fail)" \
+    "^FAIL a Bluetooth keyboard's battery alone +20%, not charging" "^ok +BT Braille on its charger" "^FAILED$" \
+    -- env BT_BATTERY_BREAK=scope ./build/linux/test_bt_battery
 # the Braille Lite's braille display and its two advance bars (bl_board.h bl_display, bl_bars; test_emu_unit checks
 # them in every Braille Lite run above): the Spanish unit too, and the Braille 'n Speak 2000 has no display -- each when
 # its firmware is there.  The control sends the bars as port 40h bit 7, where the shells used to (the firmware never

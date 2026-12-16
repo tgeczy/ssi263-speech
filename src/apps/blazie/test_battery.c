@@ -43,8 +43,8 @@
  * routine reads with each key.  Set, the firmware notes it (D40Fh) and adds "battery low." to what the key says, then
  * gives one of its counted warnings (a count of five, at DA79h in the June 2003 build) within seconds; the next key
  * notes it again.  Read by running it, both English builds and the Polish: from the factory state, the line low, a key
- * (34-chord) brings one warning; charging, or at 50 percent, none.  Must fail: BL_BATTERY_LOW_BREAK=1, the line left
- * clear (bl_board.h bl_battery_low_break): no warning.
+ * (34-chord) brings one warning, also with the line low from the start; charging, or at 50 percent, none.  Must
+ * fail: BL_BATTERY_LOW_BREAK=1, the line left clear (bl_board.h bl_battery_low_break): no warning.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -387,7 +387,10 @@ static void tns_tests(const char *firmware)
     remove(state);
 }
 
-static void bns640_case(const char *firmware, const char *state, const char *name, int percent, int charging, int want)
+/* early: the line set before the unit runs at all, as the BT Speak's worker passes the device's battery at its first
+   resume -- the start-up's own reads of 40h (held keys, the key-release wait) must take no key from bit 7 */
+static void bns640_case(const char *firmware, const char *state, const char *name, int percent, int charging,
+                        int early, int want)
 {
     char err[256], d[160];
     int given, left;
@@ -397,6 +400,8 @@ static void bns640_case(const char *firmware, const char *state, const char *nam
         return;
     }
     emu_set_flash_timed(u, 0);
+    if (early)
+        emu_battery(u, percent, charging);
     run(u, 8.0);
     emu_battery(u, percent, charging);
     run(u, 10.0);                            /* the line alone: nothing until a key */
@@ -413,9 +418,10 @@ static void bns640_tests(const char *firmware, const char *state)
         check("its warning found in the firmware", 0, firmware);
         return;
     }
-    bns640_case(firmware, state, "10 percent: a key, then a warning", 10, 0, 1);
-    bns640_case(firmware, state, "10 percent, charging: none", 10, 1, 0);
-    bns640_case(firmware, state, "50 percent: none", 50, 0, 0);
+    bns640_case(firmware, state, "10 percent: a key, then a warning", 10, 0, 0, 1);
+    bns640_case(firmware, state, "10 percent from the start: the same", 10, 0, 1, 1);
+    bns640_case(firmware, state, "10 percent, charging: none", 10, 1, 0, 0);
+    bns640_case(firmware, state, "50 percent: none", 50, 0, 0, 0);
 }
 
 int main(int argc, char **argv)
