@@ -26,7 +26,9 @@
 #define BOOT_INSTR 100000ULL        /* the stand-in boot before the chip takes over A/R: short, so the greeting is heard */
 #define STEP_S 0.0005               /* the host's lockstep */
 #define CLOCK_HZ 6144000.0
-#define BATTERY_LEVEL 128           /* the gauge's raw reading: "100 percent", not charging (255: charging) */
+#define BATTERY_PERCENT 100         /* the gauge until a host says otherwise (emu_battery): full, not charging */
+#define LOW_PERCENT 15              /* the low-battery line (the Type 'n Speak's, the Braille 'n Speak 640's) at this or
+                                       less, not charging (chosen) */
 
 void ssi_onepole(double *x, int n, double b0, double b1, double a1, double *state);   /* ssi263dsp.c */
 
@@ -287,7 +289,7 @@ emu_unit *emu_create(int kind, const char *firmware, const char *state, double o
                             errlen);
         if (!u->host) { ssi263_free(u->chip); free(u); return NULL; }
         bh_set_whine(u->host, whine);
-        bh_battery(u->host, BATTERY_LEVEL);   /* the status menu's % reads the gauge (without it: frozen) */
+        bh_battery(u->host, BATTERY_PERCENT, 0);   /* the status menu's % reads the gauge (without it: frozen) */
         {   /* the clock controller: the saved one goes on, or it starts at the host's time */
             blc_time now;
             long long secs = host_now(&now);
@@ -514,6 +516,17 @@ void emu_set_double_speed(emu_unit *u, int on)
 {
     if (u->host)
         bh_set_int(u->host, "double_speed", on != 0);
+}
+
+void emu_battery(emu_unit *u, int percent, int charging)
+{
+    int low = percent <= LOW_PERCENT && !charging;
+    if (u->host) {
+        bh_battery(u->host, percent < 0 ? 0 : percent, charging != 0);
+        bh_battery_low(u->host, low);
+    }
+    if (u->tns)
+        tns_battery_low(u->tns, low);
 }
 
 int emu_double_speed(const emu_unit *u)

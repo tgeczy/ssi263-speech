@@ -50,7 +50,7 @@
 #define BANK 0x40000L
 #define GAP 1.6                              /* between keys, in the unit's seconds */
 #define PHONES 12                            /* the restart's first phonemes compared */
-#define BATTERY_LEVEL 128                    /* emu_unit.c's: the status menu's % reads the gauge (without it: frozen) */
+#define BATTERY_PERCENT 100                  /* emu_unit.c's: the status menu's % reads the gauge (without it: frozen) */
 #define HOST_TIME 1790000000LL               /* the clock controller's time, fixed: every run the same */
 
 static int failures;
@@ -120,7 +120,7 @@ static bl_unit *unit_new(const char *fw, const char *st)
         printf("FAIL create: %s\n", err);
         exit(1);
     }
-    bl_battery(u, BATTERY_LEVEL);
+    bl_battery(u, BATTERY_PERCENT, 0);
     memset(&now, 0, sizeof now);
     now.year = tm->tm_year + 1900;
     now.month = tm->tm_mon + 1;

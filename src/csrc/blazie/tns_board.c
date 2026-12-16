@@ -20,6 +20,7 @@
 #define KEYQ 64
 
 int tns_cold_break;
+int tns_battery_break;
 
 struct tns_unit {
     unsigned char *ram, *fdata;
@@ -32,6 +33,7 @@ struct tns_unit {
     bl_serial_line *line;                    /* tns_serial_attach: the serial port carried to a real port */
     unsigned char keyq[KEYQ], key_latch;
     int n_keyq, key_ready;
+    int battery_low;                         /* tns_battery_low: E0h bit 1 held low */
     bl_event *ev;
     int n_ev, cap_ev;
     unsigned char ppi_c;                     /* the 8255's port C outputs (control word at port C3h) */
@@ -117,8 +119,9 @@ static uint8_t io_read(void *ctx, uint16_t Port)
                                                 wait on it for 0 before each write: with bit 7 = A/R itself the unit
                                                 hung at the first click, the chip idle and requesting */
         return (unsigned char)((u->ssi_ar ? 0x00 : 0x80) | 0x7F);
-    if (p == 0xE0)                           /* status: battery good, switched on; bit 0 low while a key waits */
-        return (unsigned char)(0xFE | (u->key_ready ? 0 : 1));
+    if (p == 0xE0)                           /* status: switched on; bit 1 low while the battery is low
+                                                (tns_battery_low); bit 0 low while a key waits */
+        return (unsigned char)(0xFC | (u->battery_low && !tns_battery_break ? 0 : 2) | (u->key_ready ? 0 : 1));
     if (p == 0xD0) {
         unsigned char v = u->key_latch;
         if (u->key_ready) {
@@ -333,6 +336,11 @@ void tns_run(tns_unit *u, unsigned long long cycles)
         unsigned long long done = TNS_RUN_SLICE(u->cpu, cycles > SLICE ? SLICE : cycles);
         cycles = done >= cycles ? 0 : cycles - done;
     }
+}
+
+void tns_battery_low(tns_unit *u, int low)
+{
+    u->battery_low = low ? 1 : 0;
 }
 
 void tns_set_ar(tns_unit *u, int requesting)

@@ -52,7 +52,7 @@ $CC $CHIP -c -o "$OUT/obj/ssi263.o" "$SRC/ssi263.c"
 $CC $CHIP -c -o "$OUT/obj/ssi263dsp.o" "$SRC/ssi263dsp.c"
 $CXX $MAME -c -o "$OUT/obj/z180_mame.o" "$SRC/cpu/z180_mame.cpp"
 $CXX $MAME -c -o "$OUT/obj/z180_asci.o" "$SRC/cpu/z180_asci.cpp"
-for f in bl_board flash29 bl_serial bl_idle bl_clock bl_rtc6242 bl_host bl_voice bl_firmware bl_state; do
+for f in bl_board flash29 bl_serial bl_idle bl_clock bl_gauge bl_rtc6242 bl_host bl_voice bl_firmware bl_state; do
     $CC $BOARD -c -o "$OUT/obj/$f.o" "$SRC/blazie/$f.c"
 done
 CHIP_OBJS="$OUT/obj/ssi263.o $OUT/obj/ssi263dsp.o"
@@ -63,7 +63,7 @@ for f in blazie/bl_numbers numwords numwords_es; do
 done
 NUM_OBJS="$OUT/obj/bl_numbers.o $OUT/obj/numwords.o $OUT/obj/numwords_es.o"
 # the board alone (test_bl_board), and the board with its host and voice (the library)
-BOARD_OBJS="$OUT/obj/bl_board.o $OUT/obj/flash29.o $OUT/obj/bl_serial.o $OUT/obj/bl_idle.o $OUT/obj/bl_clock.o $OUT/obj/bl_rtc6242.o $OUT/obj/z180_mame.o $OUT/obj/z180_asci.o"
+BOARD_OBJS="$OUT/obj/bl_board.o $OUT/obj/flash29.o $OUT/obj/bl_serial.o $OUT/obj/bl_idle.o $OUT/obj/bl_clock.o $OUT/obj/bl_gauge.o $OUT/obj/bl_rtc6242.o $OUT/obj/z180_mame.o $OUT/obj/z180_asci.o"
 LIB_OBJS="$CHIP_OBJS $BOARD_OBJS $OUT/obj/bl_host.o $OUT/obj/bl_voice.o $OUT/obj/bl_firmware.o $OUT/obj/bl_state.o $NUM_OBJS"
 
 # only the API is exported (SSI263_API / BL_API mark it); the Z180 core and the C++ runtime stay inside
@@ -124,6 +124,8 @@ $CC $APPF -c -o "$OUT/obj_emu/test_emu_unit.o" "$APP/test_emu_unit.c"
 $CXX $SHARED_CXX -o "$OUT/test_emu_unit" "$OUT/obj_emu/test_emu_unit.o" $EMU_OBJS -lm
 $CC $APPF -c -o "$OUT/obj_emu/test_clock.o" "$APP/test_clock.c"
 $CXX $SHARED_CXX -o "$OUT/test_clock" "$OUT/obj_emu/test_clock.o" $EMU_OBJS -lm
+$CC $APPF -c -o "$OUT/obj_emu/test_battery.o" "$APP/test_battery.c"
+$CXX $SHARED_CXX -o "$OUT/test_battery" "$OUT/obj_emu/test_battery.o" $EMU_OBJS -lm
 # the Braille 'n Speak 640's clock chip on its own (test_rtc6242.c, as build_board.py builds it on Windows)
 $CC $BOARD -o "$OUT/test_rtc6242" "$SRC/blazie/test_rtc6242.c" "$SRC/blazie/bl_rtc6242.c"
 $CC $APPF -c -o "$OUT/obj_emu/test_rescue.o" "$APP/test_rescue.c"
@@ -159,7 +161,9 @@ if [ -n "$AUDIO_LIBS" ]; then
     echo "built $OUT/blazie_emu (sound: $SOUND)"
     # Native worker for the BT Speak / BT Braille Python frontend. Shares the same board and audio code.
     $CC $APPF $AUDIO_DEF -c -o "$OUT/obj_emu/bt_backend.o" "$ROOT/src/platforms/btspeak/backend.c"
-    $CXX $SHARED_CXX -o "$OUT/blazie_bt" "$OUT/obj_emu/bt_backend.o" "$OUT/obj_emu/audio_linux.o" "$OUT/obj_emu/serial_linux.o" \
+    $CC $APPF -c -o "$OUT/obj_emu/bt_battery.o" "$ROOT/src/platforms/btspeak/bt_battery.c"
+    $CC $APPF -o "$OUT/test_bt_battery" "$ROOT/src/platforms/btspeak/test_bt_battery.c" "$OUT/obj_emu/bt_battery.o"
+    $CXX $SHARED_CXX -o "$OUT/blazie_bt" "$OUT/obj_emu/bt_backend.o" "$OUT/obj_emu/bt_battery.o" "$OUT/obj_emu/audio_linux.o" "$OUT/obj_emu/serial_linux.o" \
         "$OUT/obj_emu/audio_pace.o" "$OUT/obj_emu/keys.o" "$OUT/obj_emu/tns_term.o" $CATALOG_OBJS $EMU_OBJS $AUDIO_LIBS -lm
     echo "built $OUT/blazie_bt (BT Speak / BT Braille worker)"
     python3 "$ROOT/tools/build_bt_frontend.py" "$OUT/blazie_emu_bt"

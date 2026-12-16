@@ -131,7 +131,8 @@ BL_API int bh_serial_write(bl_host *h, const unsigned char *bytes, int n);
 BL_API int bh_serial_space(const bl_host *h);
 BL_API int bh_serial_read(bl_host *h, unsigned char *out, int cap, bl_serial_status *status);
 BL_API int bh_key(bl_host *h, int chord);   /* a braille chord pressed live (bl_key) */
-BL_API void bh_battery(bl_host *h, int level);   /* the battery gauge's reading (bl_battery) */
+BL_API void bh_battery(bl_host *h, int percent, int charging);   /* the battery gauge (bl_battery) */
+BL_API void bh_battery_low(bl_host *h, int low);                  /* the low-battery line (bl_battery_low) */
 BL_API int bh_save_state(const bl_host *h, const char *path);   /* bl_save_state: 1 on success */
 /* the emulator's (bl_board.h's bl_keys_down and bl_clock_*): keys held down, the clock controller */
 BL_API void bh_keys_down(bl_host *h, int bits);
