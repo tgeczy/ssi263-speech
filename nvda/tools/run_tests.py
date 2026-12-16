@@ -1204,6 +1204,30 @@ if os.path.isfile(CLOCK):
                         [CLOCK, "unit"], env={"TEST_CLOCK_BREAK": "5"}, expect_fail=True,
                         fail_marks=[r"^FAIL a migrated unit's alarm +dated alarm \(Astra's case\): 2015-10-03, silent",
                                     r"^ok +a unit saved on the old year "]))
+    # the Braille Lite's battery gauge (src/csrc/blazie/bl_gauge.c, a bq2010 on one wire): the status menu's % says
+    # what the host gives it, steadily, and with the double-speed upgrade on.  The controls send the reply's bits the
+    # wrong way round, and wait for the data sheet's full 3 ms break, which the firmware's falls short of at double speed
+    BATTERY = os.path.join(EMU, "test_battery.exe")
+    if os.path.isfile(BATTERY):
+        CHECKS.append(check("Blazie emulator: battery gauge", [BATTERY, "unit"]))
+        CHECKS.append(check("Blazie emulator: battery gauge, Braille Lite ENG", [BATTERY, "bl"] + BL_ENG))
+        CHECKS.append(check("Blazie emulator: battery gauge CONTROL (bits reversed, must fail)", [BATTERY, "unit"],
+                            env={"BL_GAUGE_BREAK": "msb"}, expect_fail=True,
+                            fail_marks=[r"^FAIL unit: a read \(the sheet's Figure 3\) +read A6h",
+                                        r"^ok +unit: no gauge, no reply", r"^FAILED$"]))
+        CHECKS.append(check("Blazie emulator: battery gauge CONTROL, Braille Lite ENG (bits reversed, must fail)",
+                            [BATTERY, "bl"] + BL_ENG, env={"BL_GAUGE_BREAK": "msb"}, expect_fail=True,
+                            fail_marks=[r"^FAIL percentages, charging or not +12 of 14 wrong",
+                                        r"^FAIL a steady reading stays steady +6 of 6 wrong",
+                                        r"^ok +a new unit: 100 percent", r"^FAILED$"]))
+        CHECKS.append(check("Blazie emulator: battery gauge CONTROL (the 3 ms break, double speed, must fail)",
+                            [BATTERY, "unit"], env={"BL_GAUGE_BREAK": "tb"}, expect_fail=True,
+                            fail_marks=[r"^FAIL unit: the double-speed upgrade's break +no reply",
+                                        r"^ok +unit: a read ", r"^FAILED$"]))
+        CHECKS.append(check("Blazie emulator: battery gauge CONTROL, Braille Lite ENG (the 3 ms break, must fail)",
+                            [BATTERY, "bl"] + BL_ENG, env={"BL_GAUGE_BREAK": "tb"}, expect_fail=True,
+                            fail_marks=[r"^FAIL with the double-speed upgrade on ",
+                                        r"^ok +percentages, charging or not", r"^FAILED$"]))
     # the file flash (src/apps/blazie/test_flash.c; Jayson, Timothy): the Type 'n Speak's ID check passes and its flash
     # is initialised, the erase takes a 29F016's 32 s plus its 14.4 s preprogramming (every byte to 00h first) with the
     # firmware's chirps through the chip, the initialised flash

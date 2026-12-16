@@ -48,7 +48,7 @@ def build():
     units = [(chip, os.path.join(SRC, "ssi263.c")), (chip, os.path.join(SRC, "ssi263dsp.c")),
              (z180, os.path.join(SRC, "cpu", "z180_mame.cpp")), (z180, os.path.join(SRC, "cpu", "z180_asci.cpp"))]
     units += [(board, os.path.join(SRC, "blazie", n + ".c")) for n in (
-        "bl_board", "flash29", "bl_serial", "bl_idle", "bl_clock", "bl_rtc6242", "bl_host", "bl_voice", "bl_firmware",
+        "bl_board", "flash29", "bl_serial", "bl_idle", "bl_clock", "bl_gauge", "bl_rtc6242", "bl_host", "bl_voice", "bl_firmware",
         "bl_state", "tns_board")]
     units += [(emu + ["-I" + os.path.join(SRC, "blazie")], os.path.join(SRC, "blazie", n + ".c"))
               for n in ("bl_files", "bl_files_state", "bl_files_xfer", "fat_img")]

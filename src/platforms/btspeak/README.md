@@ -158,6 +158,17 @@ Speech synthesis retains its normal timing. Quick response ends during firmware 
 gestures still work. The separate experimental `run_ahead` machinery is for speech rendering and is not enabled
 by this menu item. The audio buffer still contributes to the delay heard at the speaker.
 
+## The battery
+
+The Braille Lite's status menu % (34-chord, then dots 1-4-6) says the device's own battery: "41 percent not
+charging", "99 percent charging". The unit asks its gas gauge, a Benchmarq bq2010 on one wire
+(`src/csrc/blazie/bl_gauge.h`, from the firmware's port traffic and the gauge's data sheet), and the worker gives the
+gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's power supply class, and charging when
+more than 50 mA flows in. It is read when the unit starts, each time it
+resumes and every 30 seconds while it runs. Without a battery the unit says 100 percent, not charging, as in the other
+emulators. The Type 'n Speak has no gauge (only a low-battery line, not wired to the device's battery yet), and the
+`bt = native` route of `blazie_emu` does not pass the battery on yet.
+
 ## Double speed and Restart the unit
 
 **Double-speed upgrade installed: off** (in the host menu) installs the Braille Lite's double-speed chip, a $99
@@ -467,6 +478,8 @@ with `BLAZIE_TEST_ON_BT_DEVICE=1`, so the test machine's own detection is expect
 | `entrypoint.py` | Shared entry point for the frontend and its private supervised helper. |
 | `worker.py` | The native worker's pipe protocol: start, bounded requests and replies, `BRAILLE` frames, logged queue-full warnings, close and abort. No BT UI imports. |
 | `backend.c` | The native worker (`build/linux/blazie_bt`): one unit from `src/apps/blazie/emu_unit.c` with the Linux audio code, its commands on stdin, saves to a flushed temporary file renamed over the state. |
+| `bt_battery.c` | The device's battery from Linux's power supply class, for the Braille Lite's gauge (The battery above). |
+| `test_bt_battery.c` | Its test (`build/linux/test_bt_battery`), on power supply folders laid out as the BT Braille's and a laptop's; `BT_BATTERY_BREAK=status` is its control. |
 | `keymap.py` | Six-dot chords from the device's key events: held keys, the menu and deep-escape chords, dots 7 and 8 ignored. |
 | `tns_keyboard.py` | Six-dot computer braille to the Type 'n Speak's key names (Type 'n Speak only). |
 | `display.py` | Firmware braille frames to the device's cells, padded to its width, sent only when changed. |

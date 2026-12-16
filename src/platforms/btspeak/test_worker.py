@@ -409,6 +409,44 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(worker.braille, frame)
         worker.close()
 
+    def test_device_battery_reaches_the_status_menu(self):
+        # The device's own battery (bt_battery.c, from a power_supply folder laid out as the BT Braille's) is what the
+        # status menu's % (dots 1-4-6) says, and a change is said after the next resume.  BT_BATTERY_BREAK=status,
+        # the control, reads status first: the BT Braille's "Unknown" on its charger says "not charging".
+        power = Path(self.tmp.name) / "power_supply"
+        gauge = power / "max170xx_battery"
+        gauge.mkdir(parents=True)
+        for name, value in (("type", "Battery"), ("status", "Unknown"), ("capacity", "42"),
+                            ("current_now", "312500")):
+            (gauge / name).write_text(value + "\n")
+        os.environ["BLAZIE_BT_POWER_SUPPLY"] = str(power)
+        self.addCleanup(os.environ.pop, "BLAZIE_BT_POWER_SUPPLY", None)
+        worker = self.start()
+        worker.request("RESUME", "RUNNING")
+        time.sleep(8)  # the unit started and its greeting said, as test_battery.c's
+        worker.send("KEY 0 {chord}".format(chord=0x4C))  # 34-chord: the status menu
+        time.sleep(3)
+        self.assertEqual(self.percent(worker, "#DB@3P *>G+"), "#DB@3P *>G+")  # 42 percent charging
+        (gauge / "capacity").write_text("41\n")
+        (gauge / "current_now").write_text("-187500\n")
+        worker.request("PAUSE", "PAUSED")
+        worker.request("RESUME", "RUNNING")
+        self.assertEqual(self.percent(worker, "#DA@3P N *>G+"), "#DA@3P N *>G+")
+        worker.close()
+
+    def percent(self, worker, want):
+        """The status menu's % (dots 1-4-6) on its display, in braille ASCII: want, or what it said by 8 s."""
+        ascii_ = " A1B'K2L@CIF/MSP\"E3H9O6R^DJG>NTQ,*5<-U8V.%[$+X!&;:4\\0Z7(_?W]#Y)="
+        worker.send("KEY 0 {chord}".format(chord=0x29))
+        text = ""
+        for _ in range(40):
+            time.sleep(0.2)
+            worker.request("BRAILLE", "BRAILLE")
+            text = "".join(ascii_[cell & 0x3F] for cell in worker.braille or b"").rstrip()
+            if text == want:
+                break
+        return text
+
     def test_spanish_firmware_has_its_own_display_and_saved_memory(self):
         from profiles import discover
         BY_KEY = discover(EXE, FIRMWARE.parent)
@@ -460,5 +498,30 @@ class WorkerTests(unittest.TestCase):
                     self.assertIn('ram has "are you sure": yes', result.stdout)
 
 
+def control_main(names: list[str]) -> int:
+    """The worker tests named, for a must-fail control (tools/linux_tests.sh): an assertion is a FAIL line with its
+    message and no traceback; an unexpected error keeps its traceback, which the control rejects as a crash."""
+    class Result(unittest.TestResult):
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            print("ok " + test._testMethodName)
+
+        def addFailure(self, test, error):
+            super().addFailure(test, error)
+            print("FAIL " + test._testMethodName + ": " + str(error[1]).splitlines()[0])
+
+        def addError(self, test, error):
+            super().addError(test, error)
+            print(self.errors[-1][1])
+
+    result = Result()
+    unittest.TestSuite(WorkerTests(name) for name in names).run(result)
+    failures = len(result.failures) + len(result.errors)
+    print("worker: {0} of {1} FAILED".format(failures, result.testsRun) if failures else "worker: all passed")
+    return int(not result.wasSuccessful())
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--control"]:
+        raise SystemExit(control_main(sys.argv[2:]))
     unittest.main()

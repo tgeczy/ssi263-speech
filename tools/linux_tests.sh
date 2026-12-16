@@ -587,6 +587,10 @@ check "emulator: braille display wiring and latch" ./build/linux/test_display
 if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
     check "emulator: BT frontend, launcher and native worker" env BLAZIE_TEST_FIRMWARE="$DATA" \
         python3 -m unittest discover -s src/platforms/btspeak -p 'test_*.py'
+    control "emulator: BT worker's battery CONTROL (status first, must fail)" \
+        "^FAIL test_device_battery_reaches_the_status_menu: '#DB@3P N \*>G\+' != '#DB@3P \*>G\+'" \
+        "^worker: 1 of 1 FAILED$" -- env BLAZIE_TEST_FIRMWARE="$DATA" BT_BATTERY_BREAK=status \
+        python3 src/platforms/btspeak/test_worker.py --control test_device_battery_reaches_the_status_menu
     # Controls mutate serve() only inside the mocked test fixture, never in the shipping helper.
     control "emulator: legacy BT recovery CONTROL (marker after stop, must fail)" \
         "^FAIL test_restore_marker_precedes_first_stop:" "^ok test_owner_exit_returns_and_closes_resources$" \
@@ -638,6 +642,30 @@ control "emulator: one-handed mode CONTROL (keys let up at once, must fail)" \
     "^ok +switched on, no key held: two-handed " "^FAIL switched on with dot 6 held: one-handed " \
     "^FAIL saved one-handed, switched on again: still one-handed " "^FAILED$" \
     -- env TEST_CLOCK_HOLD_BREAK=4 ./build/linux/test_clock bl "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state" onehand
+# the Braille Lite's battery gauge (bl_gauge.c, a bq2010 on one wire): the status menu's % says what the host gives
+# it, steadily, and with the double-speed upgrade on.  The controls send the reply's bits the wrong way round, and
+# wait for the data sheet's full 3 ms break, which the firmware's own falls short of at double speed
+check "emulator: the battery gauge" ./build/linux/test_battery unit
+check "emulator: the battery gauge (Braille Lite)" ./build/linux/test_battery bl "$DATA/BL2ENG.BNS" \
+    "$DATA/bl2_2003_warm.state"
+control "emulator: battery gauge CONTROL (bits reversed, must fail)" "^FAIL unit: a read \(the sheet's Figure 3\) +read A6h" \
+    "^ok +unit: no gauge, no reply" "^FAILED$" -- env BL_GAUGE_BREAK=msb ./build/linux/test_battery unit
+control "emulator: battery gauge CONTROL (bits reversed, Braille Lite, must fail)" \
+    "^FAIL percentages, charging or not +12 of 14 wrong" "^FAIL a steady reading stays steady +6 of 6 wrong" \
+    "^ok +a new unit: 100 percent" "^FAILED$" \
+    -- env BL_GAUGE_BREAK=msb ./build/linux/test_battery bl "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state"
+control "emulator: battery gauge CONTROL (the 3 ms break, double speed, must fail)" \
+    "^FAIL unit: the double-speed upgrade's break +no reply" "^ok +unit: a read " "^FAILED$" \
+    -- env BL_GAUGE_BREAK=tb ./build/linux/test_battery unit
+control "emulator: battery gauge CONTROL (the 3 ms break, Braille Lite, must fail)" \
+    "^FAIL with the double-speed upgrade on " "^ok +percentages, charging or not" "^FAILED$" \
+    -- env BL_GAUGE_BREAK=tb ./build/linux/test_battery bl "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state"
+# ... and the BT worker's reading of the device's battery for it (bt_battery.c; the worker's own check is test_worker.py's,
+# in the BT frontend's below).  The control reads status first: the BT Braille's gauge says "Unknown" on its charger
+check "emulator: the BT device's battery" ./build/linux/test_bt_battery
+control "emulator: the BT device's battery CONTROL (status first, must fail)" \
+    "^FAIL BT Braille on its charger +99%, not charging" "^ok +status only: Charging" "^FAILED$" \
+    -- env BT_BATTERY_BREAK=status ./build/linux/test_bt_battery
 # the Braille Lite's braille display and its two advance bars (bl_board.h bl_display, bl_bars; test_emu_unit checks
 # them in every Braille Lite run above): the Spanish unit too, and the Braille 'n Speak 2000 has no display -- each when
 # its firmware is there.  The control sends the bars as port 40h bit 7, where the shells used to (the firmware never

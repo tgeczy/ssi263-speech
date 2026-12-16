@@ -1195,9 +1195,9 @@ int bh_save_state(const bl_host *h, const char *path)
     return bl_save_state(h->unit, path);
 }
 
-void bh_battery(bl_host *h, int level)
+void bh_battery(bl_host *h, int percent, int charging)
 {
-    bl_battery(h->unit, level);
+    bl_battery(h->unit, percent, charging);
 }
 
 /* ---- the emulator's: keys held down, the clock controller (bl_board.h); the drivers never call these ---------- */

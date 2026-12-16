@@ -38,7 +38,7 @@ void bl_destroy(bl_unit *u);
 /* The unit the firmware was built for, told by its idle loop (bl_create's sites).  The Braille 'n Speak 2000 is the
    Braille Lite 2000's board without the braille display, measured by running both on this board (BS03ENG.BNS and
    BS2SLL.BNS against BL2ENG.BNS, the same keys at the same instruction counts): the same ports and port values --
-   keyboard at 40h, SSI-263 at C0h-C4h, E0h's memory and flash banks, A0h's power bits, the battery gauge on B0h/81h,
+   keyboard at 40h, SSI-263 at C0h-C4h, E0h's memory and flash banks, A0h's power bits, the battery gauge on A0h/81h,
    the clock controller on the CSI/O and the 8255's port C bit 4, the 2 MB file flash -- the same memory test and the
    same prompts at the same points; only the display's traffic is missing (the Braille Lite clocks it through the
    8255's port C bits 0-2, about 6000 control words in its first 30 million instructions; the Braille 'n Speak writes
@@ -113,9 +113,9 @@ double bl_latch_race(const bl_unit *u);
 void bl_set_latch_gap(bl_unit *u, double us);
 double bl_latch_gap(const bl_unit *u);
 unsigned long long bl_latch_catches(const bl_unit *u);
-/* the battery gauge's reading (0-255, the converter's raw value); -1 (the default) leaves ports B0h/81h as they
-   were: the status menu's % then waits forever */
-void bl_battery(bl_unit *u, int level);
+/* the battery gauge (bl_gauge.h): what the status menu's % says, 0-100, and whether the battery is charging;
+   percent -1 (the default) takes the gauge away: the % then waits forever for it */
+void bl_battery(bl_unit *u, int percent, int charging);
 /* a braille chord held down at power-on (bns --hold): port 40h reads it (chord & 7Fh) until the firmware reaches the
    point where it waits for the keys' release, or a key is pressed.  Call before the first bl_boot. */
 void bl_hold(bl_unit *u, int chord);

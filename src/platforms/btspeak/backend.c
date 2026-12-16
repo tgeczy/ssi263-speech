@@ -19,6 +19,7 @@
 #include "emu_unit.h"
 #include "emu_catalog.h"
 #include "../../csrc/blazie/bl_firmware.h"
+#include "bt_battery.h"
 #include "serial_linux.h"
 #include "tns_term.h"
 
@@ -29,6 +30,8 @@ static const char *save_path, *device, *firmware;
 static int rate, paused = 1, failed, import_ready;
 static int buffer_mode = AP_AUTO, idle_sound = 3, keep_open = 1, pop_click = 1, tick = 1, quick_keys, double_speed;
 static double next_tick, next_save;
+static double next_battery;             /* when the device's battery is next passed to the unit (0: now) */
+#define BATTERY_EVERY_S 30.0
 static unsigned char bars_queue[64];
 static int bars_count, bars_last;
 static double bars_next;
@@ -81,6 +84,18 @@ static double now(void)
 }
 
 static void stop(int sig) { (void)sig; stopping = 1; }
+
+/* The device's battery to the unit's gauge (bt_battery.h), so the Braille Lite's status menu % says what the device
+   has.  Read at the start, after every resume (a unit replaced while paused gets it then) and every 30 s while
+   running.  BLAZIE_BT_POWER_SUPPLY: the tests' own power_supply folder.  Without a battery the unit keeps its 100. */
+static void pass_battery(void)
+{
+    const char *root = getenv("BLAZIE_BT_POWER_SUPPLY");
+    int percent, charging;
+    next_battery = now() + BATTERY_EVERY_S;
+    if (btb_read(root && *root ? root : BTB_ROOT, &percent, &charging))
+        emu_battery(unit, percent, charging);
+}
 
 /* The rename itself made durable: the folder's entry flushed, so the new state survives a power loss on the device.
    Best effort: by now the new state has replaced the old, so a folder that cannot be flushed (a file system without
@@ -277,6 +292,7 @@ static void command(const char *line)
         }
         paused = 0;
         next_tick = now();
+        next_battery = 0;
         puts("RUNNING");
     } else if (!strcmp(line, "IMPORT_CHECK")) {
         import_ready = 0;
@@ -362,6 +378,8 @@ int main(int argc, char **argv)
     short pcm[480];
     int lock_fd, used = 0, flags, kind = EMU_BRAILLE_LITE;
     struct sigaction sa = {0};
+    const char *battery_break = getenv("BT_BATTERY_BREAK");   /* the tests' control (bt_battery.h) */
+    btb_status_break = battery_break && !strcmp(battery_break, "status");
     if (argc == 3 && !strcmp(argv[1], "--catalog")) return catalog(argv[2]);
     if (argc != 6 && argc != 7) {
         fprintf(stderr, "usage: blazie_bt FIRMWARE FACTORY_STATE|- SAVED_STATE AUDIO_DEVICE RATE [bl|tns]\n");
@@ -446,6 +464,7 @@ int main(int argc, char **argv)
             }
         }
         if (paused || stopping) continue;
+        if (now() >= next_battery) pass_battery();
         if (audio) {
             int turn = audio_turn(audio, buffer_mode, now() >= next_save);
             if (turn == AUDIO_WAIT) continue;
