@@ -103,6 +103,9 @@ static btkb g_bt;
 static btkb_keys g_btk;
 static int g_bt_want;                            /* [btspeak] keyboard: taken at the start, so again after the menu */
 static char g_bt_path[108];
+static int g_bt_console;                        /* the console the BT keyboard was taken on (btkb_console; 0: unknown) */
+static int g_bt_away;                           /* another console in front: the keyboard and display BRLTTY's there */
+static double g_bt_console_due;                 /* when to look at the console in front again */
 static brl_out g_brl;
 static int g_disp_pipe[2] = {-1, -1};            /* the sound thread to the main loop: the unit's display changed */
 static unsigned char g_disp_seen[EMU_CELLS];     /* the unit's cells as the sound thread last saw them (its own) */
@@ -732,7 +735,7 @@ static void display_refresh(int force)
 {
     unsigned char cells[EMU_CELLS];
     int n;
-    if (!g_brl.lib)
+    if (!g_brl.lib || g_bt_away)                /* another console in front: the display is BRLTTY's there */
         return;
     pthread_mutex_lock(&g_lock);
     n = g_unit ? emu_braille(g_unit, cells, EMU_CELLS) : 0;
@@ -761,8 +764,15 @@ static int bt_take(int at_start)
     if (!g_bt_want || g_bt.running)
         return g_bt.running;
     btkb_keys_reset(&g_btk);
-    if (btkb_open(&g_bt, g_bt_path, msg, sizeof msg, &absent))
+    {   /* the BT Speak's global commands with dot 7 or 8: BRLTTY's, read each time as the frontend reads them */
+        int chords[BTKB_MAX_GLOBAL];
+        btkb_keys_globals(&g_btk, chords, btkb_global_chords(NULL, chords, BTKB_MAX_GLOBAL));
+    }
+    if (btkb_open(&g_bt, g_bt_path, &g_btk, msg, sizeof msg, &absent)) {
+        g_bt_console = btkb_console();          /* the unit's keyboard while this console is in front */
+        g_bt_away = 0;
         return 1;
+    }
     if (at_start && absent && !strcmp(ini_get(g_ini, "btspeak", "keyboard", "auto"), "auto"))
         g_bt_want = 0;                          /* not a BT Speak or BT Braille: nothing to say */
     else
@@ -777,7 +787,8 @@ static void menu(void);
 
 static void bt_keys(double now)
 {
-    int codes[64], downs[64], n = btkb_read(&g_bt, codes, downs, 64), i;
+    btkb_msg m[64];
+    int n = btkb_read(&g_bt, m, 64), i;
     if (n < 0) {
         btkb_close(&g_bt);
         release_keys();
@@ -785,31 +796,49 @@ static void bt_keys(double now)
         return;
     }
     for (i = 0; i < n && !g_quit; i++) {
-        key_event ev[8];
-        int action = BTKB_NONE, reset = 0, j;
-        int k = btkb_keys_feed(&g_btk, codes[i], downs[i], now, ev, 8, &action, &reset);
-        if (reset)
+        if (m[i].kind == BTKB_RESET)
             release_keys();
-        for (j = 0; j < k; j++)
-            key_in(&ev[j], now);
-        if (action == BTKB_MENU) {
+        else if (m[i].kind == BTKB_EVENT)
+            key_in(&m[i].ev, now);
+        else if (m[i].action == BTKB_MENU) {
             menu();                             /* gives the keyboard back to BRLTTY, and takes it again */
             return;                             /* what was read with the gesture is not the unit's */
-        }
-        if (action == BTKB_QUIT) {              /* Z-chord with dot 7: saved and switched off as menu 0 does */
+        } else if (m[i].action == BTKB_QUIT) {  /* Z-chord with dot 7: saved and switched off as menu 0 does */
             say("Leaving: the unit's memory is saved.");
             g_quit = 1;
             return;
-        }
+        }                                       /* BTKB_BRLTTY: the reader thread has handed it to BRLTTY */
     }
 }
 
-static void bt_tick(double now)
+static void display_refresh(int force);
+
+/* The BT keyboard is the unit's only while its console is in front (btkb_linux.h): another console in front (a global
+   command's program, another session), BRLTTY's there, keyboard and display; this one in front again, the unit's, and
+   anything typed into this terminal meanwhile dropped. */
+static void bt_console(double now)
 {
-    key_event ev[BTKB_MAX_DEFER];
-    int k = btkb_keys_tick(&g_btk, now, ev, BTKB_MAX_DEFER), j;
-    for (j = 0; j < k; j++)
-        key_in(&ev[j], now);
+    int c;
+    if (!g_bt_console || now < g_bt_console_due || getenv("BLAZIE_BT_CONSOLE_BREAK"))
+        return;                                 /* (that: the tests' control, the console never looked at, as before) */
+    g_bt_console_due = now + 0.1;
+    if (!(c = btkb_console()))
+        return;
+    if (g_bt.running && c != g_bt_console && !btkb_busy(&g_bt)) {
+        release_keys();
+        btkb_close(&g_bt);
+        brl_hold(&g_brl, 0);
+        g_bt_away = 1;
+        say("BT keyboard: console %d is in front; the keyboard is BRLTTY's until console %d is again.", c,
+            g_bt_console);
+    } else if (g_bt_away && c == g_bt_console) {
+        tcflush(0, TCIFLUSH);
+        term_dec_init(&g_term);
+        g_bt_away = 0;                          /* once: not taken (bt_take says why), the terminal's keys are used */
+        if (bt_take(0))
+            say("BT keyboard: console %d is in front again; the keyboard is the unit's.", c);
+        display_refresh(1);
+    }
 }
 
 /* BRLTTY's panning commands (a display without the keyboard server): the unit's bars, tapped */
@@ -1180,20 +1209,13 @@ static void menu(void)
         evdev_grab(&g_ev, 0);                   /* the menu is typed in the terminal */
     if (g_bt.running) {                         /* the gesture's keys up first: never pressed again for BRLTTY */
         double until = mono() + 3.0;
-        while (btkb_keys_busy(&g_btk) && mono() < until) {
+        while (btkb_busy(&g_bt) && mono() < until) {
             struct pollfd w;
-            int codes[16], downs[16], k, j;
+            btkb_msg ignore[16];
             w.fd = btkb_fd(&g_bt);
             w.events = POLLIN;
-            if (poll(&w, 1, 50) <= 0)
-                continue;
-            k = btkb_read(&g_bt, codes, downs, 16);
-            if (k < 0)
+            if (poll(&w, 1, 50) > 0 && btkb_read(&g_bt, ignore, 16) < 0)
                 break;
-            for (j = 0; j < k; j++) {
-                key_event ignore[8];
-                btkb_keys_feed(&g_btk, codes[j], downs[j], mono(), ignore, 8, NULL, NULL);
-            }
         }
     }
     btkb_close(&g_bt);                          /* the BT keyboard: BRLTTY's again, typing in the terminal */
@@ -1836,7 +1858,9 @@ int main(int argc, char **argv)
             if (back >= 0) blk_add(&g_blk, "back", key_name(evdev_key_of(back), name));
             if (adv >= 0) blk_add(&g_blk, "advance", key_name(evdev_key_of(adv), name));
             say("Keys: the BT keyboard. Dots 7 and 8 are the back and advance bars; M-chord with dot 7 opens the "
-                "menu, Z-chord with dot 7 saves and leaves.");
+                "menu, Z-chord with dot 7 saves and leaves; the BT Speak's own commands with dot 7 or 8 (the time, "
+                "the date, the battery, Blazie and desktop mode) work as everywhere, the keyboard the BT Speak's while "
+                "another console is in front.");
         }
     }
     {   /* the input devices: auto on a text console (a desktop's terminal does not own the keyboard) */
@@ -1892,8 +1916,7 @@ int main(int argc, char **argv)
             if (btkb_fd(&g_bt) >= 0) { x_bt = n; p[n].fd = btkb_fd(&g_bt); p[n++].events = POLLIN; }
             if (brl_fd(&g_brl) >= 0) { x_brl = n; p[n].fd = brl_fd(&g_brl); p[n++].events = POLLIN; }
             if (g_brl.lib && g_disp_pipe[0] >= 0) { x_disp = n; p[n].fd = g_disp_pipe[0]; p[n++].events = POLLIN; }
-            d = btkb_keys_deadline(&g_btk);
-            if (d >= 0 && (int)((d - now) * 1000) + 1 < timeout) timeout = (int)((d - now) * 1000) + 1;
+            if (g_bt_console && timeout > 100) timeout = 100;   /* the console in front looked at (bt_console) */
             d = term_dec_deadline(&g_term);
             if (d >= 0 && (int)((d - now) * 1000) + 1 < timeout) timeout = (int)((d - now) * 1000) + 1;
             d = blk_deadline(&g_blk);
@@ -1933,7 +1956,7 @@ int main(int argc, char **argv)
                 brl_bars();
             if (r > 0 && x_bt >= 0 && g_bt.running && (p[x_bt].revents & (POLLIN | POLLHUP)))
                 bt_keys(now);
-            bt_tick(mono());
+            bt_console(mono());
             for (i = 0; i < n_ev && i < g_ev.n && r > 0; i++)
                 if (p[1 + i].revents & POLLIN) {
                     key_event ev[64];

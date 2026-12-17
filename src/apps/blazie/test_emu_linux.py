@@ -184,11 +184,18 @@ def btspeak_session(exe, fw, cfg):
     with open(os.path.join(cfg, "blazie_emu.ini"), "w") as f:
         f.write("[input]\nevdev = off\nbt = native\n\n[btspeak]\ndisplay = off\n")   # never a real BRLTTY's display,
                                                     # nor the BT front end (it would take a BT device's real keyboard)
+    # the global commands' table and the console in front: the test's own, never the device's
+    globals_table = os.path.join(cfg, "prologue.kti")
+    with open(globals_table, "w") as f:
+        f.write("assignGlobal chord Space+\nrun \\{chord}Dot2+Dot3+Dot4+Dot5+Dot8 /bin/say-time\n")
+    console = os.path.join(cfg, "console")
+    with open(console, "w") as f:
+        f.write("tty1\n")
     path = os.path.join(cfg, "keyboard-socket")
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(path)
     srv.listen(2)
-    hellos, acks, conns = [], [], []
+    hellos, acks, conns, extras = [], [], [], []
 
     def accept():
         while True:
@@ -206,7 +213,12 @@ def btspeak_session(exe, fw, cfg):
         c.sendall(struct.pack("<BHB", 1, code, down))
         c.settimeout(1.0)
         acks.append(c.recv(2))
-    env = dict(os.environ, BLAZIE_BTKB_SOCKET=path)
+        c.settimeout(0.0)                      # what came in the same write as the answer (a chord for BRLTTY): there
+        try:                                   # already, as the device's server reads it
+            extras.append(c.recv(8))
+        except OSError:
+            extras.append(b"")
+    env = dict(os.environ, BLAZIE_BTKB_SOCKET=path, BLAZIE_BT_GLOBALS=globals_table, BLAZIE_BT_CONSOLE=console)
     pid, fd = pty.fork()
     if pid == 0:
         os.execve(exe, [exe, "--firmware", fw, "--config", cfg, "--unit", "bl-en", "--no-sound", "--print-actions"],
@@ -224,6 +236,7 @@ def btspeak_session(exe, fw, cfg):
                     return
     gone_after_menu = False
     ended = False
+    injected = released = retaken = False
     try:
         pump(3.0)
         SPACE, DOT7, DOT8, L2, R3 = 57, 0x1F7, 0x1F8, 0x101, 0x105
@@ -250,6 +263,23 @@ def btspeak_session(exe, fw, cfg):
                 gone_after_menu = False
             os.write(fd, b"\n")                # Enter alone: back to the unit
             pump(1.5)
+            if len(conns) > 1:                 # Space, T-chord and dot 8: the time, BRLTTY's, with the last answer
+                chord(SPACE, [DOT[2], DOT[3], DOT[4], DOT[5], DOT8])
+                injected = extras[-1] == b"\x11\x9E\x01"
+                pump(0.5)
+                with open(console, "w") as f:  # another console in front: the keyboard BRLTTY's there
+                    f.write("tty2\n")
+                pump(0.6)
+                conns[-1].settimeout(1.0)
+                try:                           # closed: whatever it sent before, then the end
+                    while not released:
+                        released = conns[-1].recv(64) == b""
+                except OSError:
+                    released = False
+                with open(console, "w") as f:  # this one again: the unit's
+                    f.write("tty1\n")
+                pump(0.6)
+                retaken = len(conns) == 3
             if len(conns) > 1:                 # Z-chord with dot 7: saved, and the program ends of itself
                 chord(SPACE, [DOT[1], DOT[3], DOT[5], DOT[6], DOT7])
                 pump(3.0)                      # returns at once when the program closes its terminal ...
@@ -266,7 +296,8 @@ def btspeak_session(exe, fw, cfg):
             except OSError:
                 pass
         srv.close()
-    return said.decode("utf-8", "replace").replace("\r", ""), hellos, acks, gone_after_menu, ended
+    return (said.decode("utf-8", "replace").replace("\r", ""), hellos, acks, gone_after_menu, ended,
+            (injected, released, retaken))
 
 
 def main():
@@ -391,11 +422,12 @@ def main():
                   % ("yes" if ok else "no"))
 
         if want("btspeak"):
-            out, hellos, acks, gone, ended = btspeak_session(exe, fw, os.path.join(tmp, "btspeak"))
+            out, hellos, acks, gone, ended, (injected, released, retaken) = btspeak_session(
+                exe, fw, os.path.join(tmp, "btspeak"))
             actions = re.findall(r"^[0-9.]+ (chord|held) (0x[0-9A-F]+)", out, re.M)
             check("BT keyboard: taken exclusively", len(hellos) >= 1 and hellos[0] == b"BTKB\x01\x03\x00\x00"
                   and "Keys: the BT keyboard" in out, "hellos %r" % hellos)
-            check("BT keyboard: every key consumed", len(acks) == 30 and all(a == b"\x20\x00" for a in acks),
+            check("BT keyboard: every key consumed", len(acks) == 42 and all(a == b"\x20\x00" for a in acks),
                   "%d answers: %s" % (len(acks), " ".join(a.hex() for a in acks)))
             seq = " ".join("%s %s" % a for a in actions)
             check("BT keyboard: dot 1, dot 8, R3 (advance) and L2 (back)", seq.startswith(
@@ -404,10 +436,15 @@ def main():
             check("BT keyboard: Z-chord with dot 7 saves and ends the program", ended
                   and "Leaving: the unit's memory is saved." in out, "ended of itself: %s" % ("yes" if ended else "no"))
             check("BT keyboard: M-chord with dot 7 opens the menu, gives the keyboard back, Enter takes it again",
-                  re.search(r"^ +1 ", out, re.M) is not None and gone and len(hellos) == 2 and "Back to the" in out,
+                  re.search(r"^ +1 ", out, re.M) is not None and gone and len(hellos) >= 2 and "Back to the" in out,
                   "menu listed: %s; keyboard given back: %s; taken again: %s" % (
                       "yes" if re.search(r"^ +1 ", out, re.M) else "no", "yes" if gone else "no",
-                      "yes" if len(hellos) == 2 else "no"))
+                      "yes" if len(hellos) >= 2 else "no"))
+            check("BT keyboard: Space, T-chord and dot 8 (the time) handed to BRLTTY with its last key's answer",
+                  injected, "11 9E 01 with the answer: %s" % ("yes" if injected else "no"))
+            check("BT keyboard: another console in front gives the keyboard back; this one again takes it",
+                  released and retaken, "given back: %s; taken again: %s" % (
+                      "yes" if released else "no", "yes" if retaken else "no"))
 
         if want("buffer"):
             cfg = os.path.join(tmp, "buffer")

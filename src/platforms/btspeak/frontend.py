@@ -7,6 +7,8 @@ import os
 import select
 import signal
 import subprocess
+import sys
+import termios
 import time
 from dataclasses import replace
 from gettext import gettext as _
@@ -20,6 +22,7 @@ from profiles import Profile, discover
 from file_import import import_files
 from firmware_menu import choose_unit, launcher
 from disk_image import copy_files, export_image, import_image
+from global_commands import global_chords
 from panning import bar_codes, describe as describe_panning, panning_keys, usable
 from serial_port import SerialPort, serial_menu
 from worker import Worker, WorkerError
@@ -31,22 +34,54 @@ from keyboard_backend import select_keyboard
 from bt_runtime import Dialogs, say
 
 
+# the console in front (tty1 is 1): the unit has the keyboard only while its own is
+CONSOLE = Path("/sys/class/tty/tty0/active")
+
+
+def active_console() -> int:
+    """0 when it cannot be read: then the keyboard is never given up for it."""
+    try:
+        name = CONSOLE.read_text(encoding="ascii", errors="replace").strip()
+    except OSError:
+        return 0
+    return int(name[3:]) if name.startswith("tty") and name[3:].isdigit() else 0
+
+
+def wait_for_console(console: int) -> None:
+    """Until the console the unit's keyboard was taken on is in front again, BRLTTY has the keyboard there."""
+    while active_console() not in (0, console):
+        time.sleep(0.1)
+    try:
+        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)  # typed into this terminal meanwhile: not the unit's
+    except (OSError, ValueError, termios.error):
+        pass
+
+
 # the unit switched on with these keys held (chords.h bits): the Braille Lite's and Braille 'n Speaks' one-handed mode
 ONE_HAND = {"one-hand": 0x20, "two-hand": 0x04}
 
 
-def capture(worker: Worker, kb_client: ModuleType, display: BrailleOutput | None = None, *, tns: bool = False) -> str:
-    """Return a host action after its chord is released. ACK before doing any work."""
+def capture(worker: Worker, kb_client: ModuleType, display: BrailleOutput | None = None, *, tns: bool = False,
+            console: int = 0) -> str:
+    """Return a host action after its chord is released, or "away" when a console other than `console` (0: none
+    followed) comes in front, no key held: a global command's program on another console, another session. ACK before
+    doing any work."""
     keys = {kb_client.BTB_DOT1 + dot: 1 << dot for dot in range(8)}
     keys[kb_client.BTB_SPACE] = SPACE
     bars = bar_codes(kb_client, panning_keys())  # the keys that pan the display in Braille Settings
     bars_held: set[int] = set()
-    keyboard = ChordKeyboard(keys)
+    keyboard = ChordKeyboard(keys, global_chords())  # the time, the date, ... with dot 7 or 8: BRLTTY's
     pending_display = False
     next_display = time.monotonic()
+    next_console = 0.0
     with kb_client.connect(kb_client.FLAG_EXCLUSIVE | kb_client.FLAG_WANT_RAW) as conn:
+        inject = getattr(conn, "inject_chord", None)  # the older keypad's bridge cannot pass keys on
         while True:
             ready, _writable, _failed = select.select([conn, worker.output], [], [], 0.02 if display else 0.1)
+            if console and time.monotonic() >= next_console and not keyboard.down:
+                next_console = time.monotonic() + 0.1
+                if active_console() not in (0, console):
+                    return "away"  # leaving the connection gives BRLTTY the keyboard
             if conn in ready:
                 event = conn.read_key()
                 conn.ack_consume()
@@ -63,6 +98,10 @@ def capture(worker: Worker, kb_client: ModuleType, display: BrailleOutput | None
                     continue
                 if event.key is not None:
                     action = keyboard.feed(event.key, event.state)
+                    if action is not None and action.brltty and inject is not None:
+                        # at once, its last key just answered: the server reads the next key's answer the moment it
+                        # sends that key, and a chord there in its place would cost the keyboard
+                        inject(action.brltty)
                     if action is not None:
                         if tns:
                             name = tns_key_name(action.chord)
@@ -227,7 +266,9 @@ def host_menu(worker: Worker, dialogs: ModuleType, preferences: Preferences,
                 "Use E-chord for Enter and B-chord for Backspace.\n"
                 "M-chord with Dot 7 opens this host menu: Space plus dots 1, 3, 4, and 7.\n"
                 "Z-chord with Dot 7 saves and exits to the host editor, closing the terminal too.\n"
-                "Other combinations with dots 7 or 8 do nothing in the emulator.\n"
+                "The BT Speak's own commands with dots 7 or 8 work as everywhere: the time, the date,\n"
+                "the battery, Blazie and desktop mode, sessions. Other combinations with dots 7 or 8 do nothing.\n"
+                "While another console is in front the keyboard is the BT Speak's; back here, the unit's again.\n"
                 "{display_help}"
                 "Memory is saved every minute and on exit.\n"
                 "Quick key response reduces the delay before speech by speeding up firmware processing.\n"
@@ -385,11 +426,16 @@ def main() -> int:
             worker.request("RESUME", "RUNNING")
             worker.request("BRAILLE", "BRAILLE")
             display.show(worker.braille, force=True)
+            console = active_console()
             try:
-                action = capture(worker, kb_client, display, tns=profiles[preferences.unit].kind == "tns")
+                action = capture(worker, kb_client, display, tns=profiles[preferences.unit].kind == "tns",
+                                 console=console)
             finally:
                 # capture has already closed its exclusive connection; dialogs may now acquire it.
                 worker.request("PAUSE", "PAUSED")
+            if action == "away":
+                wait_for_console(console)  # the unit paused meanwhile, as for the host menu
+                continue
             if action == "deep_escape":
                 exit_to_editor = True
                 break

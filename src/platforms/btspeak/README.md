@@ -113,7 +113,9 @@ noninteractive sudo is required for the fallback.
 | B-chord | Firmware Backspace |
 | M-chord with Dot 7: Space plus dots 1, 3, 4, and 7 | Open the host menu after all keys are released |
 | Z-chord with Dot 7: Space plus dots 1, 3, 5, 6, and 7 | Save, close the emulator and terminal, and return to the host editor |
+| The BT Speak's own commands with Dot 7 or Dot 8: the time (Space, T and Dot 8), the date (D), the battery (ST), Blazie and desktop mode (FOR with Dot 7 or Dot 8), and the rest BRLTTY runs a program for | Passed to the device when all keys are released, as everywhere else on it |
 | Other combinations containing Dot 7 or Dot 8 | Ignored as a whole; never converted to a firmware command |
+| The device's own commands of dots 1–6 and Space (Space with H, its help) | Sent to the firmware: those chords are the unit's |
 | The key set to pan right in Braille Settings (R3 by default) | Original Braille Lite forward bar |
 | The key set to pan left in Braille Settings (R2 by default) | Original Braille Lite back bar |
 | Other panel keys and all routing keys | Unassigned |
@@ -136,6 +138,18 @@ The normal BT dialog controls apply while in the host menu. Menus and submenus s
 and returning from a submenu keeps the previously selected row. Audio settings opens on Sound buffer.
 Leaving the host menu with Z-chord (Escape) or Resume announces "Menu closed" before the firmware resumes.
 Save memory announces "Memory saved" and returns to the menu without requiring Enter.
+
+The device's own commands with Dot 7 or Dot 8 keep working while the unit has the keyboard: Space, T and Dot 8 says
+the time, D the date, ST the battery, FOR with Dot 7 or Dot 8 switches to Blazie or desktop mode, and so with the rest
+of those the device's `/etc/xdg/brltty/prologue.kti` runs a program for (the stopwatch, the volume, the media player,
+the sessions, Bluetooth, repeat speech). The frontend reads that table each time the unit resumes and hands each such
+chord to the device through the keyboard service once all its keys are released. The unit has the keyboard only while
+the emulator's console is in front: when a command opens a program on another console, or another session comes in
+front, the frontend lets the keyboard go there (the unit paused, as for the host menu), and takes it back when the
+emulator's console is in front again, anything typed into its terminal meanwhile dropped. Other chords with Dot 7 or Dot 8 stay ignored: in Blazie mode the
+device types most of them into the terminal (Dot 7 is Backspace, Space with C and Dot 8 is Ctrl+C), and that
+terminal is the emulator's. The device's commands of dots 1–6 and Space are the unit's chords, so the firmware gets
+them. The older keypad's temporary bridge cannot pass keys on, so there these chords are ignored as before.
 
 The keyboard introduction is shown once per saved-memory directory, with the acknowledgement stored in
 `preferences.json`. Existing preferences without that flag show it once after updating. Keyboard help
@@ -436,7 +450,11 @@ already kept unless replaced, a missing folder picker, an import that deletes as
 accepted and committed, and a file that is not an image refused before anything is staged. Serial tests drive the
 real worker: devices that will not open answered without ending the session, and a pseudo-terminal carrying s-chord's
 XON ENQ at 19200 bit/s from a unit put in place by a sample-rate change. Frontend tests cover the bars on every
-Navigation Key Setup layout (never the device's own table), the menu items offered only where they can work, the
+Navigation Key Setup layout (never the device's own table), the device's global commands with dot 7 or 8 read from a
+table of the test's own (and from the device's own when there is one) and passed on while six-dot chords and Ctrl+C
+stay put and the keyboard let go while another console is in front (`test_global_commands.py`, which also holds the native
+route's reader to the same chords; its controls `BLAZIE_BT_GLOBALS_BREAK=1` and `BLAZIE_BT_CONSOLE_BREAK=1` in
+`tools/linux_tests.sh`), the menu items offered only where they can work, the
 factory reset deleting the memory and its update between the old unit closing and the new one starting, and a saved
 serial port plugged in at every start. Firmware tests cover the catalog's units before More languages, Escape there
 returning to the list on it, and Ctrl+C copying a unit (never More languages) to the User Menu, with the platform's
@@ -467,7 +485,8 @@ with `BLAZIE_TEST_ON_BT_DEVICE=1`, so the test machine's own detection is expect
 | `entrypoint.py` | Shared entry point for the frontend and its private supervised helper. |
 | `worker.py` | The native worker's pipe protocol: start, bounded requests and replies, `BRAILLE` frames, logged queue-full warnings, close and abort. No BT UI imports. |
 | `backend.c` | The native worker (`build/linux/blazie_bt`): one unit from `src/apps/blazie/emu_unit.c` with the Linux audio code, its commands on stdin, saves to a flushed temporary file renamed over the state. |
-| `keymap.py` | Six-dot chords from the device's key events: held keys, the menu and deep-escape chords, dots 7 and 8 ignored. |
+| `keymap.py` | Six-dot chords from the device's key events: held keys, the menu and deep-escape chords, other chords with dots 7 and 8 ignored or passed to the device. |
+| `global_commands.py` | The device's own commands with dot 7 or 8 (the time, the date, the battery, the modes), read from BRLTTY's `prologue.kti`, passed to the device. |
 | `tns_keyboard.py` | Six-dot computer braille to the Type 'n Speak's key names (Type 'n Speak only). |
 | `display.py` | Firmware braille frames to the device's cells, padded to its width, sent only when changed. |
 | `profiles.py` | Read the native shared catalog, including discovered language releases and their saved-memory names. |
