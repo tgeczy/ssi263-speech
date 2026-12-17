@@ -16,6 +16,7 @@ class KeyAction:
     chord: int = 0
     menu: bool = False
     deep_escape: bool = False
+    brltty: int = 0  # a global command's chord, for BRLTTY (global_commands.py)
 
 
 def firmware_bits(bits: int) -> int:
@@ -24,8 +25,9 @@ def firmware_bits(bits: int) -> int:
 
 
 class ChordKeyboard:
-    def __init__(self, keys: dict[int, int]) -> None:
+    def __init__(self, keys: dict[int, int], global_chords: frozenset[int] = frozenset()) -> None:
         self.keys = keys
+        self.global_chords = global_chords
         self.down = 0
         self.seen = 0
 
@@ -52,5 +54,5 @@ class ChordKeyboard:
         if chord == DEEP_ESCAPE:
             return KeyAction(deep_escape=True)
         if chord & (DOT7 | DOT8):
-            return KeyAction()
+            return KeyAction(brltty=chord if chord in self.global_chords else 0)
         return KeyAction(chord=firmware_bits(chord))

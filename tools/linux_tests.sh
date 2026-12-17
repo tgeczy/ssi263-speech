@@ -596,6 +596,22 @@ if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>
         "^ok test_restore_marker_precedes_first_stop$" "^FAIL test_owner_exit_returns_and_closes_resources:" \
         "^legacy serve: 1 of 2 FAILED$" -- env BLAZIE_BT_LEGACY_BREAK=ignore-owner \
         python3 src/platforms/btspeak/test_legacy_bridge.py --control
+    # the BT Speak's global commands with dot 7 or 8 (the time, the date, ...) passed on to BRLTTY: the capture passing
+    # nothing on, as before, must fail the time and date and nothing else
+    control "emulator: BT global commands CONTROL (none passed on, must fail)" \
+        "^FAIL test_the_time_and_date_reach_brltty_and_never_the_unit:" \
+        "^ok test_six_dot_chords_stay_the_units_and_others_with_dot_8_go_nowhere$" \
+        "^ok test_the_run_chords_with_space_and_dot_7_or_8_in_the_default_context$" \
+        "^global commands: 1 of [0-9]+ FAILED$" -- env BLAZIE_BT_GLOBALS_BREAK=1 \
+        sh -c 'cd src/platforms/btspeak && exec python3 test_global_commands.py --control'
+    # the keyboard the unit's only while its console is in front (a global command's program on another console,
+    # another session): the console never looked at, as before, must fail giving it up and waiting for the console
+    control "emulator: BT console CONTROL (the console in front never looked at, must fail)" \
+        "^FAIL test_another_console_in_front_gives_the_keyboard_up_once_no_key_is_held:" \
+        "^FAIL test_waiting_ends_when_the_units_console_is_in_front_again:" \
+        "^ok test_the_time_and_date_reach_brltty_and_never_the_unit$" \
+        "^global commands: 2 of [0-9]+ FAILED$" -- env BLAZIE_BT_CONSOLE_BREAK=1 \
+        sh -c 'cd src/platforms/btspeak && exec python3 test_global_commands.py --control'
 else
     echo "skip  emulator: BT frontend: needs Python 3.11, the BT Speak's (this host has $(python3 -V 2>&1))"
 fi
@@ -693,13 +709,20 @@ control "emulator: double-speed upgrade CONTROL (never installed, must fail)" "^
     "^FAIL double speed +after" "^FAILED$" -- env TEST_EMU_DOUBLE_BREAK=1 ./build/linux/test_emu_unit bl \
     "$DATA/BL2ENG.BNS" "$DATA/bl2_2003_warm.state"
 # the BT Speak's and BT Braille's keyboard server (btkb_linux.c) against a server of the test's own, the menu gesture by
-# time, the panning keys from BRLTTY's tables, the display's layout (brl_linux.c); the program with it is
-# test_emu_linux.py's btspeak.  Its control: dots 7 and 8 never wait for a chord's other keys, so the gesture typed 7
-# first must fail
+# time, the panning keys and the global commands from BRLTTY's tables, the display's layout (brl_linux.c); the program
+# with it is test_emu_linux.py's btspeak.  Its controls: dots 7 and 8 never wait for a chord's other keys, so the
+# gesture typed 7 first must fail; the global commands never given, so the time typed must fail; the chord for BRLTTY
+# sent after its last key's answer, as at first, so the same-write check must fail
 check "emulator: the BT keyboard server and the display layout" ./build/linux/test_btkb
 control "emulator: BT keyboard CONTROL (dots 7 and 8 never wait, must fail)" "^FAIL gesture: dot 7 first, then M-chord" \
     "^ok +gesture: M-chord's keys first" "^ok +server: every key consumed" "^FAIL: 1 failure$" \
     -- env BTKB_BREAK=1 ./build/linux/test_btkb
+control "emulator: BT keyboard CONTROL (no global commands, must fail)" "^FAIL globals: Space, T-chord and dot 8" \
+    "^ok +globals: the table's run chords" "^ok +server: a global command's chord handed to BRLTTY" "^FAIL: 1 failure$" \
+    -- env BTKB_BREAK=globals ./build/linux/test_btkb
+control "emulator: BT keyboard CONTROL (the chord for BRLTTY after its answer, must fail)" \
+    "^FAIL server: a global command's chord handed to BRLTTY in the same write" "^ok +server: every key consumed" \
+    "^ok +globals: Space, T-chord and dot 8" "^FAIL: 1 failure$" -- env BTKB_BREAK=late-inject ./build/linux/test_btkb
 # the BT Speak .deb (src/platforms/btspeak/deb): its maintainer scripts against a scratch root and scratch homes, the
 # firmware from a fake release of the test's own; its control never runs postrm, so the menus must not come back
 check "BT Speak .deb: install and removal (scratch root, User Menus, firmware fetch)" sh tools/btspeak_deb_test.sh
@@ -791,6 +814,16 @@ control "emulator: programs into flash CONTROL (entries in folder 0, must fail)"
     -- env TEST_FILES_BREAK=7 python3 nvda/tools/files_add.py build/linux/blazie_files "$DATA/bl2_2003_warm.state"
 if [ -x "$EMU" ]; then
     check "emulator: the program headless" python3 src/apps/blazie/test_emu_linux.py "$EMU" "$DATA"
+    # the BT keyboard in the whole program: a global command's chord with its last key's answer, and the keyboard
+    # given back while another console is in front; each control must fail its own check only
+    control "emulator: BT program CONTROL (the chord for BRLTTY after its answer, must fail)" \
+        "^FAIL BT keyboard: Space, T-chord and dot 8" "^ok +BT keyboard: another console in front" \
+        "^emulator: 1 of [0-9]+ FAILED$" \
+        -- env BTKB_BREAK=late-inject python3 src/apps/blazie/test_emu_linux.py "$EMU" "$DATA" --only btspeak
+    control "emulator: BT program CONTROL (the console in front never looked at, must fail)" \
+        "^FAIL BT keyboard: another console in front" "^ok +BT keyboard: Space, T-chord and dot 8" \
+        "^emulator: 1 of [0-9]+ FAILED$" \
+        -- env BLAZIE_BT_CONSOLE_BREAK=1 python3 src/apps/blazie/test_emu_linux.py "$EMU" "$DATA" --only btspeak
     control "emulator: program CONTROL (dots 1 and 4 swapped, must fail)" \
         "^ok +boot greeting" "^FAIL +the clock, from the system time \(keys\)" \
         "^FAIL +the clock, from the system time \(letters\)" "^emulator: [23] of 4 FAILED$" \
