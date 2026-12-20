@@ -15,7 +15,10 @@
 | `globalPlugins/ssi263Speech/ring.py` | The settings ring's change also written to the firmware's own key. |
 | `globalPlugins/ssi263Speech/data.py` | **SSI-263 speech data** (Tools menu, and a button on the settings page), the shape of outSPOKEN's and Panthera's data dialogs: every firmware type and whether its files are here; for the Super Voice, which no package carries, **Download the Super Voice** (by hand only, asked first) and **Import a file**, on a worker thread, and **Open the folder**. Never on a secure screen. |
 
-The units are the 0.7 add-ons' drivers, unchanged, moved whole by the build into `synthDrivers/_ssi263_unified`:
+The units are the 0.7 add-ons' drivers, moved whole by the build into `synthDrivers/_ssi263_unified`. What they did
+alike (the player, speak and cancel, the common settings, the worker of a unit that is one object of the library) is
+written once, in `nvda/shared/ssi263_unit.py`, and each driver is made from its classes and keeps what is its unit's
+own; they speak as before, sample for sample:
 
 | Unit | Its driver (source) | Its engine package |
 |---|---|---|

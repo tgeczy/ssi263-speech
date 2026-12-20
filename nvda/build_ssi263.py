@@ -197,8 +197,10 @@ def expected_files():
     out[U + "supervoice.py"] = os.path.join(HERE, "supervoice", "synthDrivers", "supervoice.py")
     out[U + "_ssi263_supervoice/ssi263_userfw.py"] = os.path.join(HERE, "shared", "ssi263_userfw.py")
     for unit in units:
-        for n in ("ssi263speech.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py"):
+        for n in ("ssi263speech.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py", "ssi263_unit.py"):
             out[U + "_ssi263_%s/%s" % (unit, n)] = os.path.join(HERE, "shared", n)
+    # (the base every unit's driver is made from: the Braille Lite's too)
+    out[U + "_ssi263_blazie/ssi263_unit.py"] = os.path.join(HERE, "shared", "ssi263_unit.py")
     for unit in ["blazie"] + units:
         for arch in ("x64", "x86"):
             out[U + "_ssi263_%s/bin/%s/ssi263speech.dll" % (unit, arch)] = os.path.join(

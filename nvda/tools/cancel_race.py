@@ -28,11 +28,12 @@ exec(src.split("time.sleep(2.0)")[0])
 time.sleep(1.5)
 bad = 0
 
-if not hasattr(drv_mod, "CANCEL_FIRST"):
+# (the switch is the driver class's, from ssi263_unit.py: the methods that read it are the shared base's)
+if not hasattr(drv_mod.SynthDriver, "CANCEL_FIRST"):
     print("FAIL the driver has no CANCEL_FIRST (an add-on built before the fix?)")
     sys.exit(1)
 if os.environ.get("CANCEL_RACE_BREAK"):
-    drv_mod.CANCEL_FIRST = False
+    drv_mod.SynthDriver.CANCEL_FIRST = False
 if VOICE:
     d._set_voice(VOICE)
 

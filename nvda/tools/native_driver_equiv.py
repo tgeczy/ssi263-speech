@@ -137,8 +137,9 @@ def child(voice, side, out):
     # 0.7.0's drivers gave the unit every text as a line of its own.  Today's give texts with only indexes between
     # them as ONE line (say all's lines; say_all_flow.py holds that): off here, so that everything else stays held
     # to the old drivers byte for byte
-    if hasattr(g["drv_mod"], "FLOW"):
-        g["drv_mod"].FLOW = False
+    # (the switch is the driver class's, from ssi263_unit.py; 0.7.0's drivers have none)
+    if hasattr(g["drv_mod"].SynthDriver, "FLOW"):
+        g["drv_mod"].SynthDriver.FLOW = False
     # Three of the Accent-mini's ways were changed on purpose since 0.7.0, each held by its own test: a capital's pitch
     # left to the flush instead of restored before the cancel (#74; am_cancel_capital.py "capital"), a cancel's "one
     # character left" written in the call's own stack segment (am_cancel_capital.py "plain"), and a long text's call

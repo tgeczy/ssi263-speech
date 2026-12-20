@@ -7,6 +7,9 @@ register writes drive a register-level SSI-263 model here, and the model's A/R r
 drives the firmware back, so its rules, number reading and inflection are the
 originals, live.  Nothing is recorded or concatenated.
 
+What every unit's driver does alike (the player, pause and terminate, the common settings, an index handed on, the
+indexes a fault left owed) is the units' shared ssi263_unit.py's UnitDriver; the rest here is the Braille Lite's.
+
 This add-on carries the Braille Lite's firmware, shared with permission; it is not ours.
 """
 
@@ -19,8 +22,7 @@ import threading
 import time
 from array import array
 
-import nvwave
-from synthDriverHandler import SynthDriver, VoiceInfo, synthIndexReached, synthDoneSpeaking
+from synthDriverHandler import VoiceInfo, synthDoneSpeaking
 from autoSettingsUtils.utils import StringParameterInfo
 from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting
 from logHandler import log
@@ -37,6 +39,8 @@ from ._ssi263_blazie import ssi263_rates as rates
 from ._ssi263_blazie import blazie_idle
 from ._ssi263_blazie.ssi263.native import SSI263C      # the chip in C
 from ._ssi263_blazie.native_blazie import NativeBlazie
+from ._ssi263_blazie.ssi263_unit import UnitDriver, BREAK as _BREAK, BREAKS as _BREAKS, joined as _joined
+from ._ssi263_blazie.ssi263_unit import nothing as _nothing
 try:
     from ._ssi263_blazie import ssi263_flow as _flow        # say all's lines as one line to the unit
 except ImportError:                       # an engine from before it: each text a line of its own
@@ -45,8 +49,7 @@ try:
     from ._ssi263_blazie import ssi263_feed as _first     # an utterance's first feed is never a sliver
 except ImportError:                       # an engine from before it
     _first = None
-FLOW = True                               # (the tests' control takes it away)
-CANCEL_FIRST = True                       # cancel() empties the queue first (#34; a test's control)
+# (FLOW, CANCEL_FIRST and OWN_MARKS, the tests' controls every unit has, are ssi263_unit.py's, on the class)
 LANG_EXACT = True                         # _voice_for: the exact tag first, the chosen voice kept (#69; a control)
 
 
@@ -59,7 +62,6 @@ def _lang_match(tag, lang):
     if pa != pb:
         return 0
     return 3 if a == b else 2 if a == pa else 1
-OWN_MARKS = True                          # (... or has each index estimated, as for a unit without index marks)
 
 BLOCK_S = 0.03
 # After speech, with "keep the channel open" and the hiss or whine on, the unit keeps running in real time: its
@@ -558,10 +560,6 @@ LEAD_THRESHOLD = 0.003      # chip output; the idle carrier is ~1e-4, speech ~0.
 LEAD_PREROLL = 220          # samples (5 ms) kept before the first sound
 
 
-def _nothing():
-    """onDone for the end-of-utterance flush: the call is what matters, not the callback."""
-
-
 def _trim_lead(y):
     """Drop the silence at the head of an utterance: the unit reading its line and a stop's
     closure are silent, and a listener hears them only as delay.  Returns (audio, found)."""
@@ -571,33 +569,16 @@ def _trim_lead(y):
     return y[:0], False
 
 
-def _joined(items):
-    """NVDA often sends one item in pieces ("select synthesizer", "dialog").  Each piece
-    sent as its own line gets the unit's end-of-line pause; joined, they flow."""
-    out = []
-    for kind, value in items:
-        if kind == "text" and out and out[-1][0] == "text":
-            out[-1] = ("text", out[-1][1].rstrip() + " " + value.lstrip())
-        else:
-            out.append((kind, value))
-    return out
-
-
-# NVDA's BreakCommand, a pause: honoured where NVDA has it (#71)
-_BREAK = getattr(speech.commands, "BreakCommand", None)
-_BREAKS = {_BREAK} if _BREAK else set()
-
-
-class SynthDriver(SynthDriver):
+class SynthDriver(UnitDriver):
     name = "blazie"
     description = "Braille Lite / Braille 'n Speak (SSI-263 emulation)"
 
     supportedSettings = (
-        SynthDriver.VoiceSetting(),
-        SynthDriver.VariantSetting(),
-        SynthDriver.RateSetting(),
-        SynthDriver.PitchSetting(),
-        SynthDriver.VolumeSetting(),
+        UnitDriver.VoiceSetting(),
+        UnitDriver.VariantSetting(),
+        UnitDriver.RateSetting(),
+        UnitDriver.PitchSetting(),
+        UnitDriver.VolumeSetting(),
         BooleanDriverSetting("joinPhrases", "&Join phrases (fewer pauses between words)", defaultVal=True),
         BooleanDriverSetting("shortPauses", "S&horten pauses between sentences", defaultVal=True),
         BooleanDriverSetting("numberWords", "Custom n&umber processing (fix digits above a trillion)", defaultVal=True),
@@ -625,10 +606,6 @@ class SynthDriver(SynthDriver):
     # LangChangeCommand: NVDA's automatic language switching (and MultiLang passing a language on) sends each
     # stretch of text to the unit for its language
     supportedCommands = {speech.commands.IndexCommand, speech.commands.PitchCommand, speech.commands.LangChangeCommand} | _BREAKS                    # NVDA's pause (#71)
-    supportedNotifications = {synthIndexReached, synthDoneSpeaking}
-    # The synth NVDA's speech manager knows: this driver, or the 0.8 add-on's driver (synthDrivers/ssi263.py)
-    # running it inside -- NVDA drops a notification whose synth is not getSynth().
-    notifySynth = None
 
     @classmethod
     def check(cls):
@@ -675,39 +652,6 @@ class SynthDriver(SynthDriver):
         self._worker = threading.Thread(target=self._run, name="blazie-ssi263", daemon=True)
         self._worker.start()
 
-    def _whole(self, player):
-        """the player behind ssi263_feed.FirstFeed: after a stop or an idle its first feed is never a
-        sliver of sound, which NVDA's own silence trim would leave to pop (a listener, 2026-11-20)"""
-        return _first.FirstFeed(player, self._out_rate) if _first else player
-
-    def _makePlayer(self):
-        import config
-        base = dict(channels=1, samplesPerSec=self._out_rate, bitsPerSample=16)
-        try:
-            from nvwave import AudioPurpose
-            purpose = {"purpose": AudioPurpose.SPEECH}
-        except Exception:
-            purpose = {}
-
-        def modern():
-            return nvwave.WavePlayer(outputDevice=config.conf["audio"]["outputDevice"], **base, **purpose)
-
-        def legacy():
-            # NVDA 2021-2024: WinMM (or opt-in WASAPI).  WinMM stutters on small blocks
-            # unless buffered, which is what NVDA's own eSpeak asked for there.
-            return nvwave.WavePlayer(outputDevice=config.conf["speech"]["outputDevice"], buffered=True, **base)
-
-        def default():
-            return nvwave.WavePlayer(**base, **purpose)
-
-        last = None
-        for attempt in (modern, legacy, default):
-            try:
-                return attempt()
-            except Exception as e:
-                last = e
-        raise last
-
     # -- NVDA interface ----------------------------------------------------
     def speak(self, speechSequence):
         items = []
@@ -728,11 +672,11 @@ class SynthDriver(SynthDriver):
 
     def cancel(self):
         self._lift_next = True
-        if CANCEL_FIRST:
+        if self.CANCEL_FIRST:
             self._gen += 1               # (#34) before the flag: see the worker's check
         self._cancelFlag.set()
         self._wake.set()
-        if CANCEL_FIRST:                 # (#34) emptied before the player's stop, a call into NVDA's
+        if self.CANCEL_FIRST:            # (#34) emptied before the player's stop, a call into NVDA's
             while True:                  # C library that lets the worker run and take a job
                 try:
                     self._queue.get_nowait()
@@ -749,33 +693,7 @@ class SynthDriver(SynthDriver):
             except queue.Empty:
                 break
 
-    def pause(self, switch):
-        try:
-            self._player.pause(switch)
-        except Exception:
-            pass
-
-    def terminate(self):
-        self._stopped = True
-        self.cancel()
-        self._queue.put(None)
-        try:
-            self._player.close()
-        except Exception:
-            pass
-
     # -- settings: the unit's own values ------------------------------------------
-    def _get_rate(self):
-        return self._rate
-
-    def _set_rate(self, v):
-        self._rate = max(0, min(100, int(v)))
-
-    def _get_pitch(self):
-        return self._pitch
-
-    def _set_pitch(self, v):
-        self._pitch = max(0, min(100, int(v)))
 
     def _get_shortPauses(self):
         return self._short
@@ -789,18 +707,6 @@ class SynthDriver(SynthDriver):
     def _set_numberWords(self, v):
         self._numbers = bool(v)
 
-    def _get_joinPhrases(self):
-        return self._join
-
-    def _set_joinPhrases(self, v):
-        self._join = bool(v)
-
-    def _get_volume(self):
-        return self._volume
-
-    def _set_volume(self, v):
-        self._volume = max(0, min(100, int(v)))
-
     def _get_availableVariants(self):
         return {str(t): StringParameterInfo(str(t), "Tone %d%s" % (t, " (default)" if t == DEFAULT_TONE else ""))
                 for t in TONES}
@@ -811,9 +717,6 @@ class SynthDriver(SynthDriver):
     def _set_variant(self, v):
         if v in {str(t) for t in TONES}:
             self._tone = v
-
-    def _get_availableSamplerates(self):
-        return {str(r): StringParameterInfo(str(r), rates.LABELS[r]) for r in rates.RATES}
 
     def _get_voiceInflection(self):
         return self._want_infl
@@ -852,13 +755,6 @@ class SynthDriver(SynthDriver):
 
     def _set_keepOpen(self, v):
         self._keep_open = bool(v)
-
-    def _get_sampleRate(self):
-        return str(self._want_rate)
-
-    def _set_sampleRate(self, v):
-        # the worker applies it before the next utterance: new player, unit rebooted at the new rate
-        self._want_rate = rates.parse(v) or self._want_rate
 
     @staticmethod
     def _present():
@@ -989,7 +885,7 @@ class SynthDriver(SynthDriver):
                 break
             self._cancelFlag.clear()
             gen, job = job
-            if CANCEL_FIRST and gen != self._gen:
+            if self.CANCEL_FIRST and gen != self._gen:
                 continue                     # queued before a cancel that came since (#34)
             if self._quiet_since is not None and _now() - self._quiet_since >= LIFT_PAUSE_S:
                 self._lift_next = True       # spoken into a pause: fresh, as after a cancel
@@ -1236,7 +1132,7 @@ class SynthDriver(SynthDriver):
                 break
 
     def _speakItems(self, items, unit, gain):
-        for kind, value in (_flow.lines(items) if _flow and FLOW and self._join else items):
+        for kind, value in (_flow.lines(items) if _flow and self.FLOW and self._join else items):
             if self._cancelFlag.is_set():
                 return
             if kind == "break":                  # NVDA's pause: that much silence, here (#71)
@@ -1260,7 +1156,7 @@ class SynthDriver(SynthDriver):
                 # the unit's own index marks, when its release was measured for them (_own_marks), it echoes and is
                 # not run ahead of the listener (its echoes then come at the capture's frontier, bl_host.h); else
                 # each index at its share of the line
-                own = (OWN_MARKS and getattr(unit, "own_marks", False) and hasattr(unit, "geti")
+                own = (self.OWN_MARKS and getattr(unit, "own_marks", False) and hasattr(unit, "geti")
                        and not getattr(unit, "no_echo", 0) and not getattr(unit, "run_ahead", 0))
                 starts, at = [], 0               # the characters of the line before each text
                 for part in parts:
@@ -1348,27 +1244,3 @@ class SynthDriver(SynthDriver):
         self._snap_until_speech = True
         self._unit.send(b"\x05%dP" % base)
         self._cur_pitch = base
-
-    def _report_owed(self, job):
-        """A fault ended the job (#33): what it had fed is let play (idle() calls the indexes already given and
-        lets NVDA's ducking go), then the indexes it never handed on are reported, so NVDA, which waits for an
-        utterance's last index before it says more, is not left waiting.  Not after a cancel: NVDA wants none."""
-        if self._cancelFlag.is_set() or not _first or not getattr(_first, "REPORT_OWED", False):
-            return
-        try:
-            self._player.idle()
-        except Exception:
-            pass
-        if self._cancelFlag.is_set() and getattr(_first, "CANCEL_AFTER_IDLE", True):
-            return                       # a cancel came while idle() waited: only this thread clears the flag
-        for index in _first.owed(job, getattr(self, "_handed", ())):
-            synthIndexReached.notify(synth=self.notifySynth or self, index=index)
-
-    def _notifyIndex(self, index):
-        if getattr(self, "_handed", None) is not None:
-            self._handed.append(index)
-        cb = lambda: synthIndexReached.notify(synth=self.notifySynth or self, index=index)   # noqa: E731
-        try:
-            self._player.feed(b"", onDone=cb)
-        except Exception:
-            cb()
