@@ -165,7 +165,13 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
     CHECKS.append(check("0.8 driver: config save CONTROL (the units' saves left on, must fail)", [PY, "config_save.py"],
                         env={"CONFIG_SAVE_BREAK": "1"}, expect_fail=True,
                         fail_marks=[r"^FAIL inner +the unified driver started .*: a save ran blazie$",
-                                    r"^config save: 2 FAILED$"]))
+                                    r"^ok   stopped ", r"^config save: 2 FAILED$"]))
+    # ... and once stopped, the 0.8 driver's own save is off NVDA's list as NVDA's stock terminate leaves it
+    CHECKS.append(check("0.8 driver: config save CONTROL (its own save left on after terminate, must fail)",
+                        [PY, "config_save.py"], env={"CONFIG_SAVE_BREAK": "terminate"}, expect_fail=True,
+                        fail_marks=[r"^ok   inner +the unified driver started ",
+                                    r"^FAIL stopped +.*: 1 while it ran, 1 after terminate\(\)",
+                                    r"^config save: 1 FAILED$"]))
     CHECKS.append(check("0.8 driver = each unit's own driver, byte for byte", [PY, "unified_driver_equiv.py"],
                         ok=lambda out: bool(re.search(r"^(\d+) of \1 sequences byte-identical", out, re.M))))
     CHECKS.append(check("0.8 driver CONTROL (units report as themselves, must fail)", [PY, "unified_driver_equiv.py"],

@@ -16,7 +16,7 @@
 | `globalPlugins/ssi263Speech/data.py` | **SSI-263 speech data** (Tools menu, and a button on the settings page), the shape of outSPOKEN's and Panthera's data dialogs: every firmware type and whether its files are here; for the Super Voice, which no package carries, **Download the Super Voice** (by hand only, asked first) and **Import a file**, on a worker thread, and **Open the folder**. Never on a secure screen. |
 
 The units are the 0.7 add-ons' drivers, moved whole by the build into `synthDrivers/_ssi263_unified`. What they did
-alike (the player, speak and cancel, the common settings, the worker of a unit that is one object of the library) is
+alike (the player, the common settings, speak and cancel, the worker of a unit that is one object of the library) is
 written once, in `nvda/shared/ssi263_unit.py`, and each driver is made from its classes and keeps what is its unit's
 own; they speak as before, sample for sample:
 
@@ -48,7 +48,10 @@ index's share of the text, good to a word or so
 Tests (`nvda/tools`, run by `run_tests.py`), each with must-fail controls: `unified_driver_equiv.py` (every unit
 through this driver, byte for byte against its own driver, the notifications naming this driver),
 `unified_settings_test.py` (per-firmware memory, load order, Cancel, profiles, the ring's type-only write, a missing
-firmware, a unit whose worker fails to boot, under NVDA's own settings order), `unified_plugin_test.py` (updates,
+firmware, a unit whose worker fails to boot, under NVDA's own settings order), `unit_settings.py` (every setting of
+every unit's driver written as NVDA writes it and read back from the driver, under NVDA's rule for a setting's
+property, `nvda_properties.py`), `config_save.py` (whose save runs at a configuration save, and none once stopped),
+`unified_plugin_test.py` (updates,
 migration and its failures, removal readiness, the panel and ring hooks), `userdata_test.py` (the Super Voice's
 download and import: NVDA's configuration folder, the pinned sources and their mirror, the library's check) and
 `addon_archive_test.py` (the release build's archive check, `build_ssi263.py` without `--dev`, which refuses the Super
