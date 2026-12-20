@@ -261,7 +261,7 @@ class FrontendTests(unittest.TestCase):
             self.assertEqual(confirm.call_count, 2)                                 # declined once: the menu again
             self.assertFalse(confirm.call_args.kwargs["default"])
 
-    def run_main(self, root, workers, actions, preferences=None):
+    def run_main(self, root, workers, actions, preferences=None, capture=None):
         said = []
         runtime = ModuleType("BTSpeak")
         runtime.kb_client = SimpleNamespace(server_available=lambda: True)
@@ -274,7 +274,8 @@ class FrontendTests(unittest.TestCase):
         (preferences or Preferences(root / "preferences.json")).store(False, intro_shown=True)
         with (patch.dict(sys.modules, {"BTSpeak": runtime}),
               patch("frontend.Worker", side_effect=workers) as start,
-              patch("frontend.capture", return_value="menu"),
+              patch("frontend.capture", side_effect=capture) if capture else patch("frontend.capture",
+                                                                                   return_value="menu"),
               patch("frontend.host_menu", side_effect=actions),
               patch.object(sys, "argv", ["blazie", "--backend", str(root / "backend"),
                                         "--firmware", str(root), "--state-dir", str(root)])):

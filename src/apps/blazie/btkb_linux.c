@@ -53,6 +53,15 @@ int btkb_keys_busy(const btkb_keys *k)
     return k->swallow != 0;
 }
 
+static int deferred_held(const btkb_keys *k);
+
+int btkb_keys_held(const btkb_keys *k)
+{
+    if (getenv("BTKB_BREAK") && !strcmp(getenv("BTKB_BREAK"), "held"))
+        return btkb_keys_busy(k);               /* the tests' control: a gesture's keys only, as before */
+    return k->swallow || k->passed || deferred_held(k);
+}
+
 static int put(key_event *out, int n, int cap, int code, int down)
 {
     if (n < cap) {
@@ -446,6 +455,17 @@ int btkb_busy(btkb *b)
     return busy;
 }
 
+int btkb_held(btkb *b)
+{
+    int held;
+    if (!b->running || !b->keys)
+        return 0;
+    pthread_mutex_lock(&keys_lock);
+    held = btkb_keys_held(b->keys);
+    pthread_mutex_unlock(&keys_lock);
+    return held;
+}
+
 int btkb_console(void)
 {
     const char *path = getenv("BLAZIE_BT_CONSOLE") ? getenv("BLAZIE_BT_CONSOLE") : "/sys/class/tty/tty0/active";
@@ -457,6 +477,17 @@ int btkb_console(void)
         fclose(f);
     }
     return n;
+}
+
+int btkb_own_console(void)
+{
+    const char *name = ttyname(0);
+    char *end;
+    long n;
+    if (!name || strncmp(name, "/dev/tty", 8) || !name[8])
+        return 0;
+    n = strtol(name + 8, &end, 10);
+    return *end || n < 1 || n > 63 ? 0 : (int)n;
 }
 
 /* ---- the panning keys ---------------------------------------------------------------------------------------------- */
