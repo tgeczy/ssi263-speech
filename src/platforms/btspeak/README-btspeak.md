@@ -101,12 +101,23 @@ alone are not bars there, and its menu is the device's own dialogs rather than l
 | BT Braille: the key set to pan right (R3 by default) | the advance bar |
 | M-chord with dot 7: space, dots 1 3 4 7 | this program's menu |
 | Z-chord with dot 7: space, dots 1 3 5 6 7 | save the unit and leave |
+| the BT Speak's own commands with dot 7 or 8: the time (space, T, dot 8), the date, the battery, Blazie and desktop mode, ... | the BT Speak's, as everywhere on it |
 
 Both routes follow Braille Settings, Navigation Key Setup, for Blazie mode: left handed, the bars are L2 and L3; with
 navigation on both sides, L3 and R3. #4's front end takes every key set to pan; this route the last one each way.
 
 The two gestures are #4's, acted on when every key is up. Any other chord with dot 7 or 8 is the program's too, and
-none of it reaches the unit (the Braille Lite has no dots 7 and 8). A bar is down for as long as you hold it; a
+none of it reaches the unit (the Braille Lite has no dots 7 and 8). Those the BT Speak runs a program for everywhere
+(BRLTTY's `/etc/xdg/brltty/prologue.kti`: the time, the date, the battery, Blazie and desktop mode, the stopwatch,
+the volume, the media player, the sessions) are handed back to it when every key is up, in the same write as the last
+key's answer (the server reads that answer the moment it sends a key, so a chord sent later could take its place);
+the rest do nothing, since BRLTTY would type most of them into this program's own terminal (dot 7 Backspace, space
+with C and dot 8 Ctrl+C). Its commands of dots 1-6 and space are the unit's chords.
+
+The keyboard is the unit's only while this program's console is in front. When a command opens a program on another
+console, another session comes in front, or anything else moves the screen, the keyboard and the display are
+BRLTTY's there; when this console is in front again the program takes them back, and drops anything typed into its
+terminal meanwhile. The unit keeps running. A bar is down for as long as you hold it; a
 quick tap is held long enough for the unit to see it. A chord typed while a bar is held is the unit's bar-and-chord
 command. Dot 7 or 8 waits 80 ms for a chord's other keys before it acts as a bar, so a gesture never moves the
 display (`[btspeak] gesture_ms`).

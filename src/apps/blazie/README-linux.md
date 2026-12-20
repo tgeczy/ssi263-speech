@@ -403,8 +403,14 @@ is given):
 - `test_btkb` -- the BTSpeak's and BT Braille's keyboard server (`btkb_linux.c`) against a server of the test's
   own: the hello asking for the keys alone, every key consumed within the server's 10 ms while the program is busy,
   the keys in order, a server that is busy or absent or goes away; #4's gestures (M-chord or Z-chord with dot 7)
-  and the bars by time; the panning keys from BRLTTY's tables; the display's layout. Its control (`BTKB_BREAK=1`,
-  dots 7 and 8 never waiting for a chord's other keys) must fail the gesture typed 7 first.
+  and the bars by time; the panning keys from BRLTTY's tables; the BT Speak's global commands with dot 7 or 8 read
+  from a table of the test's own (and the device's own, on one) and handed to BRLTTY in the same write as the last
+  key's answer; the console in front read; the display's layout. Its controls: `BTKB_BREAK=1` (dots 7 and 8 never
+  waiting for a chord's other keys) must fail the gesture typed 7 first; `BTKB_BREAK=globals` (no global commands
+  given) must fail the time typed; `BTKB_BREAK=late-inject` (the chord sent after the answer) must fail the same
+  write. `test_btkb --globals TABLE` prints the chords its reader finds, for `test_global_commands.py` to compare.
+  `test_emu_linux.py`'s `btspeak` adds the time typed in the whole program and the keyboard given back while another
+  console is in front (`BLAZIE_BT_CONSOLE`; its control `BLAZIE_BT_CONSOLE_BREAK=1`).
   `test_emu_linux.py`'s `btspeak` runs the whole program with such a server.
 - `test_audio` -- the sound buffer (`audio_pace.c`, as on Windows) against a simulated sound card: for the Windows
   shell's thread and this one's (the card asked how much is queued and how far it has played, the thread asleep
