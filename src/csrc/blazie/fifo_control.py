@@ -18,7 +18,7 @@ REPO = os.path.dirname(os.path.dirname(CSRC))
 sys.path.insert(0, REPO)
 GROW = "    if (used + (unsigned)n > u->fcap && !fifo_grow(u, used + (unsigned)n))\n"
 WRAP = "    if (0)\n"
-DEPS = ("flash29", "bl_clock", "bl_rtc6242", "bl_serial", "z180_mame", "z180_asci")
+DEPS = ("flash29", "bl_clock", "bl_gauge", "bl_rtc6242", "bl_serial", "z180_mame", "z180_asci")
 
 
 def main():

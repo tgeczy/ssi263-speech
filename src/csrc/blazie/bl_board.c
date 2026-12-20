@@ -38,6 +38,7 @@
 #include "bl_clock.h"
 #include "bl_display.h"
 #include "bl_rtc6242.h"
+#include "bl_gauge.h"
 typedef char bl_tails_alike[BLR_SAVE_SIZE == BLC_SAVE_SIZE ? 1 : -1];   /* a state's four sizes */
 #include "flash29.h"
 
@@ -85,7 +86,8 @@ struct bl_unit {
     int n_keys, next_key, key_latched, hold_chord;
     unsigned char live_keys[16];             /* bl_key: chords pressed live, delivered one per boundary when free */
     int n_live_keys;
-    int batt_level, batt_bit, batt_fresh;    /* the battery gauge's serial A/D converter (bl_battery) */
+    bq_gauge gauge;                          /* the battery gauge on A0h bit 5 and 81h bit 3 (bl_battery) */
+    int battery_low;                         /* bl_battery_low: the Braille 'n Speak 640's 40h bit 7 set */
     unsigned char port_e0, port_a0;
     bl_serial_line *line;                    /* bl_serial_attach: the serial port carried to a real port */
     unsigned site_release;
@@ -284,21 +286,11 @@ static uint8_t io_read(void *ctx, uint16_t Port)
     v = p == 0x40 ? 0x00 : 0xFF;
     if (p == 0x81 && u->model == BL_MODEL_BRAILLE_LITE)
         v &= (unsigned char)~((u->braille_bars & 3) << 6);
-    /* The battery gauge (status menu, %): a serial A/D converter, found by running the firmware.  Each read of B0h
-       clocks it; the first read of 81h after the clock shows bit 3 low (the firmware waits for that), later reads
-       carry the next data bit in bit 3, least significant first, 8 bits.  Without it bit 3 stayed high and the unit
-       waited forever. */
-    if (p == 0xB0 && u->batt_level >= 0) {
-        u->batt_bit = (u->batt_bit + 1) & 7;
-        u->batt_fresh = 1;
-    }
-    if (p == 0x81 && u->batt_level >= 0) {
-        if (u->batt_fresh)
-            v &= (unsigned char)~0x08;
-        else if (!((u->batt_level >> ((u->batt_bit + 7) & 7)) & 1))
-            v &= (unsigned char)~0x08;
-        u->batt_fresh = 0;
-    }
+    /* The battery gauge (status menu, %): a bq2010 on one wire (bl_gauge.h), read on bit 3.  It was modelled as a
+       converter clocked by reads of B0h, which the firmware also reads where it does not use the gauge: the bits
+       slid, and the % said "charging" at random and 100 % whatever the reading (test_battery). */
+    if (p == 0x81 && !bqg_line(&u->gauge, now_t(u)))
+        v &= (unsigned char)~0x08;
     if (p == 0x40 && u->hold_chord >= 0) {
         if (u->instr_pc == u->site_release || u->instr_pc == u->site_release + 8)
             u->hold_chord = -1;              /* the firmware now waits for release */
@@ -316,6 +308,11 @@ static uint8_t io_read(void *ctx, uint16_t Port)
         u->boot_phase = 0;
         z180_set_irq(u->cpu, Z180_INT2, 0);
     }
+    /* The Braille 'n Speak 640's low-battery line: bit 7 of the keyboard's byte, which its key routine reads with the
+       key (0A92h: set, it says "battery low."); every other read of 40h masks it off.  The 2000s carry the same test
+       and jump past it -- on the Braille Lite the bit is the advance bar, and their battery is the gauge's. */
+    if (p == 0x40 && u->model == BL_MODEL_BNS640 && u->battery_low && !bl_battery_low_break)
+        v |= 0x80;
     return v;
 }
 
@@ -366,9 +363,11 @@ static void io_write(void *ctx, uint16_t Port, uint8_t V)
         u->ppi_c = V;
         bld_port(&u->display, before, V, 0);
     }
-    if (p == 0xA0)
+    if (p == 0xA0) {
+        bqg_host(&u->gauge, now_t(u), !(V & 0x20));   /* bit 5: the gauge's line, 0 pulls it low */
         u->port_a0 = V;                      /* bit 0: the serial port's line drivers on; bit 1: the speech
                                                 channel's power (bl_port_a0) */
+    }
     if (p >= 0xC0 && p <= 0xC4) {
         int reg = p - 0xC0;
         unsigned long long cyc = now_t(u);
@@ -577,7 +576,7 @@ bl_unit *bl_create(const char *firmware, const char *state, double phon_ms,
     u->ssi_ready_value = 0x80;
     u->ssi_ar = 1;
     u->urgent = -1;
-    u->batt_level = -1;                      /* no battery gauge unless asked for (bl_battery) */
+    bqg_init(&u->gauge, u->clock_hz);        /* no battery gauge unless asked for (bl_battery) */
     u->hold_chord = -1;
     u->boot_phase = 1;
     u->clk_wall = -1;
@@ -889,11 +888,27 @@ int bl_flash_busy(const bl_unit *u, unsigned long *chip_erases, unsigned long *s
     return flash29_busy(&u->ff, now_t(u));
 }
 
-void bl_battery(bl_unit *u, int level)
+void bl_battery(bl_unit *u, int percent, int charging)
 {
-    u->batt_level = level;
-    u->batt_bit = 7;
-    u->batt_fresh = 0;
+    if (u->model == BL_MODEL_BNS640)
+        return;                              /* no gauge: its firmware has no routines for one, and never reads 81h */
+    if (percent < 0) {
+        bqg_on(&u->gauge, 0);
+        return;
+    }
+    if (percent > 100)
+        percent = 100;
+    /* LMD 100: NACH is the percentage itself (the firmware shows NACH * 100 / LMD, truncated: 51 of 200 says 25) */
+    bqg_set(&u->gauge, BQG_LMD, 100);
+    bqg_set(&u->gauge, BQG_NACH, percent);
+    bqg_set(&u->gauge, BQG_FLGS1, charging ? BQG_CHGS : 0);
+    if (!u->gauge.on)
+        bqg_on(&u->gauge, 1);
+}
+
+void bl_battery_low(bl_unit *u, int low)
+{
+    u->battery_low = low ? 1 : 0;
 }
 
 int bl_ccr(const bl_unit *u)
@@ -921,6 +936,7 @@ void bl_hold(bl_unit *u, int chord)
 int bl_keys_break;
 int bl_bus_break;
 int bl_ram_break;
+int bl_battery_low_break;
 
 int bl_starts(const bl_unit *u)
 {

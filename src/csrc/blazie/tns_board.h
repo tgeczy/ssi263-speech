@@ -37,6 +37,9 @@ void tns_destroy(tns_unit *u);
 
 void tns_run(tns_unit *u, unsigned long long cycles);   /* run that many CPU cycles */
 void tns_set_ar(tns_unit *u, int requesting);           /* the chip's A/R request */
+/* the low-battery line (E0h bit 1): 1 low, 0 good (as at the start).  While it is low the firmware says "battery low."
+   (its message 35EDh), at most five times from each start (../../apps/blazie/test_battery.c) */
+void tns_battery_low(tns_unit *u, int low);
 /* a key event (bit 7 = down): queued, and delivered with /INT2 once the firmware has read the last one; 0 if 64 are
    already waiting */
 int  tns_key(tns_unit *u, int code);
@@ -82,6 +85,9 @@ long tns_program_end(const char *firmware);
 /* Tests' must-fail control (an app never sets it): nonzero, a cold start sends the keys the emulator sent before
    this fix (the 0.6 and 0.7 previews), which the firmware takes as its warm reset (no file system, no folders). */
 extern int tns_cold_break;
+/* Tests' must-fail control: nonzero, the low-battery line stays high whatever tns_battery_low says (the board before
+   it was wired) */
+extern int tns_battery_break;
 
 #ifdef __cplusplus
 }

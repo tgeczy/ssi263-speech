@@ -114,7 +114,7 @@ slice() {
     cc $CHIP -c -o "$O/ssi263dsp.o" "$SRC/ssi263dsp.c"
     cxx $Z180CXX -c -o "$O/z180_mame.o" "$SRC/cpu/z180_mame.cpp"
     cxx $Z180CXX -c -o "$O/z180_asci.o" "$SRC/cpu/z180_asci.cpp"
-    for f in bl_board flash29 bl_serial bl_idle bl_clock bl_rtc6242 bl_host bl_voice bl_firmware bl_state; do
+    for f in bl_board flash29 bl_serial bl_idle bl_clock bl_gauge bl_rtc6242 bl_host bl_voice bl_firmware bl_state; do
         cc $BOARD -c -o "$O/$f.o" "$SRC/blazie/$f.c"
     done
     cxx $MAME -c -o "$O/i8085_mame.o" "$SRC/cpu/i8085_mame.cpp"

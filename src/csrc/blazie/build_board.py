@@ -45,6 +45,7 @@ def build_mame(gcc, env):
             ("bl_board", os.path.join(HERE, "bl_board.c"), gcc, ["-O3", "-std=gnu89", "-DBL_Z180_MAME"]),
             ("flash29", os.path.join(HERE, "flash29.c"), gcc, ["-O3", "-std=gnu89"]),
             ("bl_clock", os.path.join(HERE, "bl_clock.c"), gcc, ["-O3", "-std=gnu89", "-I" + cpu]),
+            ("bl_gauge", os.path.join(HERE, "bl_gauge.c"), gcc, ["-O3", "-std=gnu89"]),
             ("bl_rtc6242", os.path.join(HERE, "bl_rtc6242.c"), gcc, ["-O3", "-std=gnu89"]),
             ("bl_serial", os.path.join(HERE, "bl_serial.c"), gcc, ["-O3", "-std=gnu89"]),
             ("bl_live", os.path.join(HERE, "bl_live.c"), gcc, ["-O3", "-std=gnu89"]),
@@ -63,7 +64,7 @@ def build_mame(gcc, env):
             ("test_z80_zex", os.path.join(cpu, "test_z80_zex.c"), gcc, ["-O2", "-std=gnu89"])):
         objs[name] = os.path.join(obj, name + ".o")
         subprocess.run([cc] + flags + inc + ["-c", "-o", objs[name], src], env=env, check=True)
-    core = [objs["bl_board"], objs["flash29"], objs["bl_clock"], objs["bl_rtc6242"], objs["bl_serial"], objs["z180_mame"], objs["z180_asci"]]
+    core = [objs["bl_board"], objs["flash29"], objs["bl_clock"], objs["bl_gauge"], objs["bl_rtc6242"], objs["bl_serial"], objs["z180_mame"], objs["z180_asci"]]
     # test_bl_steps: the core's quick paths against MAME's own routines on the firmware, step by step
     for exe, main_o in (("bl_live_mame.exe", "bl_live"), ("test_bl_board_mame.exe", "test_bl_board"),
                         ("test_bl_steps.exe", "test_bl_steps")):
@@ -134,7 +135,7 @@ def build_mame_dll(arch, bindir, env, extra, chip_dll):
     os.makedirs(obj, exist_ok=True)
     inc = ["-I" + HERE, "-I" + cpu, "-I" + os.path.dirname(HERE)]
     objects = []
-    for name in ("z180_mame", "z180_asci", "bl_board", "flash29", "bl_serial", "bl_idle", "bl_clock", "bl_rtc6242",
+    for name in ("z180_mame", "z180_asci", "bl_board", "flash29", "bl_serial", "bl_idle", "bl_clock", "bl_gauge", "bl_rtc6242",
                  "bl_host", "bl_voice", "bl_firmware", "bl_state"):
         cpp = name.startswith("z180_")
         src = os.path.join(cpu if cpp else HERE, name + (".cpp" if cpp else ".c"))

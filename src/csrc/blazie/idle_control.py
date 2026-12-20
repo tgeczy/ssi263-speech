@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CSRC = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(CSRC))
 sys.path.insert(0, REPO)
-DEPS = (("flash29", "c"), ("bl_clock", "c"), ("bl_rtc6242", "c"), ("bl_serial", "c"), ("z180_mame", "cpp"),
+DEPS = (("flash29", "c"), ("bl_clock", "c"), ("bl_gauge", "c"), ("bl_rtc6242", "c"), ("bl_serial", "c"), ("z180_mame", "cpp"),
         ("z180_asci", "cpp"))
 # clause -> (idle's code, the same code made wrong, test_bl_steps' scenario, the line it must end with)
 CLAUSES = {
