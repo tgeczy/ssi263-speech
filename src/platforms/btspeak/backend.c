@@ -380,6 +380,7 @@ int main(int argc, char **argv)
     struct sigaction sa = {0};
     const char *battery_break = getenv("BT_BATTERY_BREAK");   /* the tests' control (bt_battery.h) */
     btb_status_break = battery_break && !strcmp(battery_break, "status");
+    btb_current_break = battery_break && !strcmp(battery_break, "current");
     if (argc == 3 && !strcmp(argv[1], "--catalog")) return catalog(argv[2]);
     if (argc != 6 && argc != 7) {
         fprintf(stderr, "usage: blazie_bt FIRMWARE FACTORY_STATE|- SAVED_STATE AUDIO_DEVICE RATE [bl|tns]\n");

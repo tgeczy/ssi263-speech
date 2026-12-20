@@ -1,13 +1,14 @@
 /* test_bt_battery.c -- the device's battery as the worker reads it (bt_battery.h), from power_supply folders made
  * here: a BT Braille's MAX17260 (its driver says "Unknown" in status whatever the charger does, so charging is its
- * current), a Bluetooth keyboard's battery (scope Device: never the device's), a battery with status only, a mains
- * supply alone, and the odd readings.
+ * current), a gauge whose current has the other sign (its definite status believed), a Bluetooth keyboard's battery
+ * (scope Device: never the device's), a battery with status only, a mains supply alone, and the odd readings.
  *
  *   test_bt_battery
  *
- * Must fail: BT_BATTERY_BREAK=status, status read first (btb_status_break): the BT Braille on its charger reads as not
- * charging.  BT_BATTERY_BREAK=scope, a peripheral's battery taken (btb_scope_break): the keyboard's alone is read as
- * the device's.
+ * Must fail: BT_BATTERY_BREAK=status, status alone, "Unknown" read as not charging (btb_status_break): the BT Braille
+ * on its charger reads as not charging.  BT_BATTERY_BREAK=current, the current believed before a definite status
+ * (btb_current_break): the gauge of the other sign reads as charging while it drains.  BT_BATTERY_BREAK=scope, a
+ * peripheral's battery taken (btb_scope_break): the keyboard's alone is read as the device's.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +64,7 @@ int main(void)
     const char *brk = getenv("BT_BATTERY_BREAK"), *tmp = getenv("TMPDIR");
     btb_status_break = brk && !strcmp(brk, "status");
     btb_scope_break = brk && !strcmp(brk, "scope");
+    btb_current_break = brk && !strcmp(brk, "current");
     snprintf(root, sizeof root, "%s/test_bt_battery.XXXXXX", tmp && *tmp ? tmp : "/tmp");
     if (!mkdtemp(root)) {
         printf("FAIL cannot make a folder under %s\n", tmp && *tmp ? tmp : "/tmp");
@@ -82,6 +84,20 @@ int main(void)
     expect("BT Braille at rest (under 50 mA in)", 1, 41, 0);
     put("max170xx_battery", "capacity", "");
     expect("an empty capacity (the gauge's bad state)", 0, 0, 0);
+    clear();
+
+    /* a gauge whose current flows the other way round (out is positive), with a definite status: the status holds */
+    put("BAT1", "type", "Battery");
+    put("BAT1", "capacity", "62");
+    put("BAT1", "status", "Discharging");
+    put("BAT1", "current_now", "450000");
+    expect("Discharging, current the other sign", 1, 62, 0);
+    put("BAT1", "status", "Charging");
+    put("BAT1", "current_now", "-450000");
+    expect("Charging, current the other sign", 1, 62, 1);
+    put("BAT1", "status", "Not charging");
+    put("BAT1", "current_now", "450000");
+    expect("Not charging, current the other sign", 1, 62, 0);
     clear();
 
     /* a Bluetooth keyboard's battery (scope Device): never the device's, alone or beside it, whatever the order the

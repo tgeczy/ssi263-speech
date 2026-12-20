@@ -587,7 +587,7 @@ check "emulator: braille display wiring and latch" ./build/linux/test_display
 if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
     check "emulator: BT frontend, launcher and native worker" env BLAZIE_TEST_FIRMWARE="$DATA" \
         python3 -m unittest discover -s src/platforms/btspeak -p 'test_*.py'
-    control "emulator: BT worker's battery CONTROL (status first, must fail)" \
+    control "emulator: BT worker's battery CONTROL (status alone, must fail)" \
         "^FAIL test_device_battery_reaches_the_status_menu: '#DB@3P N \*>G\+' != '#DB@3P \*>G\+'" \
         "^worker: 1 of 1 FAILED$" -- env BLAZIE_TEST_FIRMWARE="$DATA" BT_BATTERY_BREAK=status \
         python3 src/platforms/btspeak/test_worker.py --control test_device_battery_reaches_the_status_menu
@@ -718,11 +718,15 @@ for b640 in june2003/BSPENG.BNS:june2003/bspeng_fresh.state issue15/BSPENG.BNS:i
     fi
 done
 # ... and the BT worker's reading of the device's battery for it (bt_battery.c; the worker's own check is test_worker.py's,
-# in the BT frontend's below).  The control reads status first: the BT Braille's gauge says "Unknown" on its charger
+# in the BT frontend's below).  The controls read status alone (the BT Braille's gauge says "Unknown" on its charger),
+# and the current before a definite status (a gauge whose current has the other sign)
 check "emulator: the BT device's battery" ./build/linux/test_bt_battery
-control "emulator: the BT device's battery CONTROL (status first, must fail)" \
+control "emulator: the BT device's battery CONTROL (status alone, must fail)" \
     "^FAIL BT Braille on its charger +99%, not charging" "^ok +status only: Charging" "^FAILED$" \
     -- env BT_BATTERY_BREAK=status ./build/linux/test_bt_battery
+control "emulator: the BT device's battery CONTROL (the current before the status, must fail)" \
+    "^FAIL Discharging, current the other sign +62%, charging" "^ok +BT Braille on its charger" "^FAILED$" \
+    -- env BT_BATTERY_BREAK=current ./build/linux/test_bt_battery
 control "emulator: the BT device's battery CONTROL (a Bluetooth keyboard's taken, must fail)" \
     "^FAIL a Bluetooth keyboard's battery alone +20%, not charging" "^ok +BT Braille on its charger" "^FAILED$" \
     -- env BT_BATTERY_BREAK=scope ./build/linux/test_bt_battery

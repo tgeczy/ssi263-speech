@@ -8,6 +8,7 @@
 
 int btb_status_break;
 int btb_scope_break;
+int btb_current_break;
 
 /* one line of a supply's attribute, its newline dropped; 0 when it has none */
 static int attr(const char *root, const char *supply, const char *name, char *out, int cap)
@@ -25,6 +26,20 @@ static int attr(const char *root, const char *supply, const char *name, char *ou
     out[n] = 0;
     out[strcspn(out, "\n")] = 0;
     return *out != 0;               /* an empty reading (the gauge in a bad state) is none */
+}
+
+/* a definite status first ("Charging" is charging; "Discharging", "Not charging" and "Full" are not), whatever sign
+   the gauge gives its current; the current only where the status says nothing ("Unknown", as the MAX17260's driver
+   always does, or none) */
+static int is_charging(const char *root, const char *supply)
+{
+    char st[64], cur[64];
+    int has_status = attr(root, supply, "status", st, sizeof st);
+    int has_current = !btb_status_break && attr(root, supply, "current_now", cur, sizeof cur);
+    int definite = has_status && strcmp(st, "Unknown") != 0;
+    if (has_current && (!definite || btb_current_break))
+        return strtol(cur, NULL, 10) > BTB_CHARGING_UA;
+    return has_status && !strcmp(st, "Charging");
 }
 
 int btb_read(const char *root, int *percent, int *charging)
@@ -47,10 +62,7 @@ int btb_read(const char *root, int *percent, int *charging)
             continue;
         cap = strtol(v, NULL, 10);
         *percent = cap < 0 ? 0 : cap > 100 ? 100 : (int)cap;
-        if (!btb_status_break && attr(root, e->d_name, "current_now", v, sizeof v))
-            *charging = strtol(v, NULL, 10) > BTB_CHARGING_UA;
-        else
-            *charging = attr(root, e->d_name, "status", v, sizeof v) && !strcmp(v, "Charging");
+        *charging = is_charging(root, e->d_name);
         found = 1;
     }
     closedir(d);
