@@ -26,7 +26,8 @@ The checks:
                  protocol: btkb_linux.h): it takes the keyboard exclusively and consumes every key; dot 1 down and up
                  is the unit's chord; dot 8 tapped is the advance bar, down and up; R3 the advance bar too and L2
                  the back bar (a BT Braille's); M-chord with dot 7 opens the menu and gives the keyboard back, Enter
-                 takes it again, and Z-chord with dot 7 saves and ends the program
+                 takes it again (with another console in front by then, only once this one is again), and Z-chord
+                 with dot 7 saves and ends the program
 The control: BLAZIE_KEYS_BREAK=1 swaps dots 1 and 4 in every chord; clock-keys and clock-letters must then FAIL
 (tools/linux_tests.sh judges it by its marks).
 """
@@ -210,7 +211,12 @@ def btspeak_session(exe, fw, cfg):
 
     def key(code, down):
         c = conns[-1]
-        c.sendall(struct.pack("<BHB", 1, code, down))
+        try:
+            c.sendall(struct.pack("<BHB", 1, code, down))
+        except OSError:                        # the keyboard given back (a control's): no answer, the checks say so
+            acks.append(b"")
+            extras.append(b"")
+            return
         c.settimeout(1.0)
         acks.append(c.recv(2))
         c.settimeout(0.0)                      # what came in the same write as the answer (a chord for BRLTTY): there
@@ -236,7 +242,7 @@ def btspeak_session(exe, fw, cfg):
                     return
     gone_after_menu = False
     ended = False
-    injected = released = retaken = False
+    injected = released = retaken = kept_home = False
     try:
         pump(3.0)
         SPACE, DOT7, DOT8, L2, R3 = 57, 0x1F7, 0x1F8, 0x101, 0x105
@@ -261,8 +267,15 @@ def btspeak_session(exe, fw, cfg):
                 gone_after_menu = conns[-1].recv(1) == b""
             except OSError:
                 gone_after_menu = False
-            os.write(fd, b"\n")                # Enter alone: back to the unit
-            pump(1.5)
+            with open(console, "w") as f:      # another console in front while the menu is open ...
+                f.write("tty2\n")
+            os.write(fd, b"\n")                # ... Enter alone: back to the unit, its keyboard not taken there
+            pump(1.0)
+            kept_home = len(conns) == 1
+            with open(console, "w") as f:      # this one again: taken
+                f.write("tty1\n")
+            pump(1.0)
+            kept_home = kept_home and len(conns) == 2
             if len(conns) > 1:                 # Space, T-chord and dot 8: the time, BRLTTY's, with the last answer
                 chord(SPACE, [DOT[2], DOT[3], DOT[4], DOT[5], DOT8])
                 injected = extras[-1] == b"\x11\x9E\x01"
@@ -297,7 +310,7 @@ def btspeak_session(exe, fw, cfg):
                 pass
         srv.close()
     return (said.decode("utf-8", "replace").replace("\r", ""), hellos, acks, gone_after_menu, ended,
-            (injected, released, retaken))
+            (injected, released, retaken, kept_home))
 
 
 def main():
@@ -422,7 +435,7 @@ def main():
                   % ("yes" if ok else "no"))
 
         if want("btspeak"):
-            out, hellos, acks, gone, ended, (injected, released, retaken) = btspeak_session(
+            out, hellos, acks, gone, ended, (injected, released, retaken, kept_home) = btspeak_session(
                 exe, fw, os.path.join(tmp, "btspeak"))
             actions = re.findall(r"^[0-9.]+ (chord|held) (0x[0-9A-F]+)", out, re.M)
             check("BT keyboard: taken exclusively", len(hellos) >= 1 and hellos[0] == b"BTKB\x01\x03\x00\x00"
@@ -445,6 +458,8 @@ def main():
             check("BT keyboard: another console in front gives the keyboard back; this one again takes it",
                   released and retaken, "given back: %s; taken again: %s" % (
                       "yes" if released else "no", "yes" if retaken else "no"))
+            check("BT keyboard: the menu closed with another console in front, taken only once this one is again",
+                  kept_home, "taken there: %s" % ("no" if kept_home else "yes, or never"))
 
         if want("buffer"):
             cfg = os.path.join(tmp, "buffer")

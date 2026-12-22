@@ -47,6 +47,19 @@ def active_console() -> int:
     return int(name[3:]) if name.startswith("tty") and name[3:].isdigit() else 0
 
 
+def home_console() -> int:
+    """The console the unit's keyboard belongs to, read once: this program's own (its terminal /dev/ttyN), else the one
+    in front now. Never read again at a take: a hop to another session while the unit loaded, or while the menu was
+    open, would have moved it there."""
+    try:
+        name = os.ttyname(sys.stdin.fileno())
+    except (OSError, ValueError):
+        name = ""
+    if name.startswith("/dev/tty") and name[8:].isdigit() and 1 <= int(name[8:]) <= 63:
+        return int(name[8:])
+    return active_console()
+
+
 def wait_for_console(console: int) -> None:
     """Until the console the unit's keyboard was taken on is in front again, BRLTTY has the keyboard there."""
     while active_console() not in (0, console):
@@ -422,11 +435,13 @@ def main() -> int:
         plug_serial(worker)
         show_intro(dialogs, preferences)
         display = BrailleOutput(brl)
+        console = home_console()
         while True:
+            if active_console() not in (0, console):
+                wait_for_console(console)  # another console in front (left for, or the menu closed there): paused
             worker.request("RESUME", "RUNNING")
             worker.request("BRAILLE", "BRAILLE")
             display.show(worker.braille, force=True)
-            console = active_console()
             try:
                 action = capture(worker, kb_client, display, tns=profiles[preferences.unit].kind == "tns",
                                  console=console)
@@ -434,8 +449,7 @@ def main() -> int:
                 # capture has already closed its exclusive connection; dialogs may now acquire it.
                 worker.request("PAUSE", "PAUSED")
             if action == "away":
-                wait_for_console(console)  # the unit paused meanwhile, as for the host menu
-                continue
+                continue  # the unit paused until its console is in front again, as for the host menu
             if action == "deep_escape":
                 exit_to_editor = True
                 break

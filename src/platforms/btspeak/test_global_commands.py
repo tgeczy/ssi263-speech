@@ -8,6 +8,10 @@
     BLAZIE_BT_CONSOLE_BREAK=1 python3 test_global_commands.py --control
                                                the control: the console in front never looked at, as before, so the
                                                check that another console in front gives the keyboard up must fail
+    BLAZIE_BT_HOME_BREAK=1 python3 test_global_commands.py --control
+                                               the control: a take that does not wait for the unit's console, as
+                                               before, so the check that the menu closed on another console waits
+                                               must fail, and only it
 """
 
 import os
@@ -26,7 +30,7 @@ import frontend
 from frontend import capture, wait_for_console
 from global_commands import TABLE, global_chords
 from keymap import DEEP_ESCAPE, DOT7, DOT8, MENU, SPACE, ChordKeyboard
-from test_frontend import chord_events, keyboard
+from test_frontend import FrontendTests, chord_events, keyboard
 
 # letters as dot-combinations.kti assigns them
 T = 0x1E  # dots 2 3 4 5
@@ -217,6 +221,11 @@ class ConsoleTests(unittest.TestCase):
             replaced = patch("frontend.active_console", return_value=0)
             replaced.start()
             self.addCleanup(replaced.stop)
+        if os.environ.get("BLAZIE_BT_HOME_BREAK"):
+            # Test-only control: a take that does not wait for the unit's console, as before.
+            replaced = patch("frontend.wait_for_console")
+            replaced.start()
+            self.addCleanup(replaced.stop)
 
     def test_another_console_in_front_gives_the_keyboard_up_once_no_key_is_held(self):
         presses = chord_events(TIME) + chord_events(SPACE | T) + chord_events(MENU)
@@ -242,6 +251,41 @@ class ConsoleTests(unittest.TestCase):
             self.addCleanup(output.close)
             self.addCleanup(peer.close)
             self.assertEqual(capture(SimpleNamespace(output=output, send=lambda c: None), kb, console=console), "menu")
+
+    def test_the_units_console_is_its_own_terminals_else_the_one_in_front(self):
+        for terminal, want in (("/dev/tty3", 3), ("/dev/pts/2", 1), (OSError(), 1)):
+            with patch("frontend.os.ttyname", side_effect=[terminal]):
+                self.assertEqual(frontend.home_console(), want, terminal)
+
+    def test_the_menu_closed_on_another_console_waits_for_the_units(self):
+        # Another session comes in front while the menu is open; the unit's console is in front again 0.3 s later.
+        # The keyboard is taken for the unit's console each time, and only once that console is in front: read again
+        # at the take, as at first, the console in front then would have been taken for the unit's.
+        takes = []
+
+        def take(worker, kb, display=None, *, tns=False, console=0):
+            takes.append((console, frontend.active_console()))
+            return "menu"
+
+        def menu(*args, **kwargs):
+            if len(takes) > 1:
+                return "quit"
+            self.console.write_text("tty2\n")
+            back = threading.Timer(0.3, self.console.write_text, ("tty1\n",))
+            back.start()
+            self.addCleanup(back.join)
+            return "resume"
+
+        FrontendTests.setUp(self)  # main() as test_frontend.py runs it: its catalog of units, never the backend's
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("backend", "BL2ENG.BNS", "bl2_2003_warm.state"):
+                (root / name).touch()
+            unit = SimpleNamespace(braille=bytes(18), saved=root / "english.state", request=lambda cmd, reply: None,
+                                   close=lambda: None, abort=lambda: None)
+            with patch("frontend.os.ttyname", side_effect=OSError):
+                FrontendTests.run_main(self, root, [unit], menu, capture=take)
+        self.assertEqual(takes, [(1, 1), (1, 1)])
 
     def test_waiting_ends_when_the_units_console_is_in_front_again(self):
         self.console.write_text("tty2\n")

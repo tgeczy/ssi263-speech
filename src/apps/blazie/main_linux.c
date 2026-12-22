@@ -756,6 +756,19 @@ static void display_refresh(int force)
     }
 }
 
+/* the input devices taken again (after the menu, or another console in front), what they typed meanwhile dropped */
+static void evdev_regrab(void)
+{
+    key_event drop[64];
+    int i;
+    if (!g_use_evdev || g_bt_away)
+        return;                                 /* (away: taken when this console is in front again) */
+    for (i = 0; i < g_ev.n; i++)
+        while (evdev_read(&g_ev, g_ev.fd[i], drop, 64) > 0) {}
+    g_ev.shift = g_ev.ctrl = g_ev.alt = 0;
+    evdev_grab(&g_ev, ini_get_int(g_ini, "input", "grab", 1));
+}
+
 /* the BT keyboard taken (at the start, and after the menu) */
 static int bt_take(int at_start)
 {
@@ -768,8 +781,22 @@ static int bt_take(int at_start)
         int chords[BTKB_MAX_GLOBAL];
         btkb_keys_globals(&g_btk, chords, btkb_global_chords(NULL, chords, BTKB_MAX_GLOBAL));
     }
+    /* the unit's keyboard while this program's console is in front: its own terminal's, or else the one in front
+       when it first took the keyboard -- fixed then, never read again at a take (a hop to another session while
+       the unit loaded, or while the menu was open, would have moved it there) */
+    if (getenv("BLAZIE_BT_HOME_BREAK"))
+        g_bt_console = btkb_console();          /* the tests' control: read again at every take, as before */
+    else if (!g_bt_console && !(g_bt_console = btkb_own_console()))
+        g_bt_console = btkb_console();
+    if (!at_start && g_bt_console && !getenv("BLAZIE_BT_CONSOLE_BREAK")) {
+        int c = btkb_console();
+        if (c && c != g_bt_console) {
+            g_bt_away = 1;                      /* taken when this console is in front again (bt_console) */
+            brl_hold(&g_brl, 0);
+            return 0;
+        }
+    }
     if (btkb_open(&g_bt, g_bt_path, &g_btk, msg, sizeof msg, &absent)) {
-        g_bt_console = btkb_console();          /* the unit's keyboard while this console is in front */
         g_bt_away = 0;
         return 1;
     }
@@ -814,8 +841,9 @@ static void bt_keys(double now)
 static void display_refresh(int force);
 
 /* The BT keyboard is the unit's only while its console is in front (btkb_linux.h): another console in front (a global
-   command's program, another session), BRLTTY's there, keyboard and display; this one in front again, the unit's, and
-   anything typed into this terminal meanwhile dropped. */
+   command's program, another session), BRLTTY's there, keyboard and display, and the other input devices let go (a
+   USB keyboard's keys that console's too); this one in front again, the unit's, and anything typed into this terminal
+   or on those devices meanwhile dropped. */
 static void bt_console(double now)
 {
     int c;
@@ -824,10 +852,14 @@ static void bt_console(double now)
     g_bt_console_due = now + 0.1;
     if (!(c = btkb_console()))
         return;
-    if (g_bt.running && c != g_bt_console && !btkb_busy(&g_bt)) {
+    /* given up only with no key down (btkb_held: the unit's, a waiting 7 or 8, a gesture's), else the server, given
+       the keyboard back, would press the held key again on the console in front */
+    if (g_bt.running && c != g_bt_console && !btkb_held(&g_bt)) {
         release_keys();
         btkb_close(&g_bt);
         brl_hold(&g_brl, 0);
+        if (g_use_evdev)
+            evdev_grab(&g_ev, 0);               /* another keyboard (a USB one) the console in front's too */
         g_bt_away = 1;
         say("BT keyboard: console %d is in front; the keyboard is BRLTTY's until console %d is again.", c,
             g_bt_console);
@@ -835,6 +867,7 @@ static void bt_console(double now)
         tcflush(0, TCIFLUSH);
         term_dec_init(&g_term);
         g_bt_away = 0;                          /* once: not taken (bt_take says why), the terminal's keys are used */
+        evdev_regrab();                         /* what was typed there is not the unit's */
         if (bt_take(0))
             say("BT keyboard: console %d is in front again; the keyboard is the unit's.", c);
         display_refresh(1);
@@ -1406,16 +1439,10 @@ chosen:
     }
 done:
     term_dec_init(&g_term);
-    if (g_use_evdev) {                          /* what was typed for the menu is not the unit's */
-        key_event drop[64];
-        int i;
-        for (i = 0; i < g_ev.n; i++)
-            while (evdev_read(&g_ev, g_ev.fd[i], drop, 64) > 0) {}
-        g_ev.shift = g_ev.ctrl = g_ev.alt = 0;
-        evdev_grab(&g_ev, ini_get_int(g_ini, "input", "grab", 1));
-    }
+    if (!g_quit)
+        bt_take(0);                             /* (another console in front: when this one is again, bt_console) */
+    evdev_regrab();                             /* what was typed for the menu is not the unit's */
     if (!g_quit) {
-        bt_take(0);
         display_refresh(1);
         say("Back to the %s.", g_units[g_kind].name);
     }
@@ -1961,8 +1988,8 @@ int main(int argc, char **argv)
                 if (p[1 + i].revents & POLLIN) {
                     key_event ev[64];
                     int k = evdev_read(&g_ev, g_ev.fd[i], ev, 64), j;
-                    for (j = 0; j < k && !g_quit; j++)
-                        key_in(&ev[j], now);
+                    for (j = 0; j < k && !g_quit && !g_bt_away; j++)
+                        key_in(&ev[j], now);    /* (away: the console in front's) */
                 } else if (p[1 + i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
                     say("The keyboard %s is gone.", g_ev.name[i]);
                     close(g_ev.fd[i]);

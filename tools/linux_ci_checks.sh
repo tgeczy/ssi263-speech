@@ -255,6 +255,15 @@ if [ -f src/apps/blazie/test_btkb.c ]; then
     control "emulator: BT keyboard CONTROL (dots 7 and 8 never wait, must fail)" \
         "^FAIL gesture: dot 7 first, then M-chord" "^ok +gesture: M-chord's keys first" "^ok +server: every key consumed" \
         "^FAIL: 1 failure$" -- env BTKB_BREAK=1 ./$B/test_btkb
+    control "emulator: BT keyboard CONTROL (no global commands, must fail)" "^FAIL globals: Space, T-chord and dot 8" \
+        "^ok +globals: the table's run chords" "^ok +server: a global command's chord handed to BRLTTY" \
+        "^FAIL: 1 failure$" -- env BTKB_BREAK=globals ./$B/test_btkb
+    control "emulator: BT keyboard CONTROL (the chord for BRLTTY after its answer, must fail)" \
+        "^FAIL server: a global command's chord handed to BRLTTY in the same write" "^ok +server: every key consumed" \
+        "^ok +globals: Space, T-chord and dot 8" "^FAIL: 1 failure$" -- env BTKB_BREAK=late-inject ./$B/test_btkb
+    control "emulator: BT keyboard CONTROL (only a gesture's keys held, must fail)" \
+        "^FAIL held: keys passed on, a waiting 7 or 8 and a gesture's" "^ok +gesture: M-chord's keys first" \
+        "^ok +server: every key consumed" "^FAIL: 1 failure$" -- env BTKB_BREAK=held ./$B/test_btkb
     check "BT Speak .deb: install and removal (scratch root, User Menus, firmware fetch)" sh tools/btspeak_deb_test.sh
     control "BT Speak .deb CONTROL (postrm never runs, must fail)" "^FAIL +removal: the menus exactly as they were" \
         "^ok +install: the Blazie menu's line in each BT Speak home" "^btspeak deb: FAILED$" \

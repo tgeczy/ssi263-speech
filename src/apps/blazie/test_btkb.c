@@ -10,6 +10,8 @@
  *                                 time typed must fail (nothing for BRLTTY), and only that check
  *   BTKB_BREAK=late-inject test_btkb  the control (btkb_linux.c's reader): the chord for BRLTTY sent a moment after
  *                                 its last key's answer, as at first, so the same-write check must fail, and only it
+ *   BTKB_BREAK=held test_btkb     the control (btkb_keys_held): only a gesture's keys counted as held, as btkb_busy,
+ *                                 so the keys passed on to the unit and a waiting 7 or 8 must fail, and only that check
  *   test_btkb --globals TABLE     the chords the C reader finds in TABLE, one per line in hex (test_global_commands.py
  *                                 compares the frontend's reader with it)
  *
@@ -312,6 +314,52 @@ static int session(server *s, pthread_t th, btkb_keys *k, btkb_msg *got, int cap
     return n;
 }
 
+/* a key held (btkb_keys_held): the keyboard is not given up for another console until none is (main_linux.c's
+   bt_console), else the server, given it back, would press the held key again there.  Each step "t code down"; the
+   answer after each, as a string of 0s and 1s */
+static void held_after_each(const char *steps, char *out)
+{
+    btkb_keys k;
+    char copy[256], *tok;
+    btkb_keys_init(&k, 0.08);
+    btkb_keys_globals(&k, GLOBALS, 3);
+    snprintf(copy, sizeof copy, "%s", steps);
+    *out = 0;
+    for (tok = strtok(copy, ","); tok; tok = strtok(NULL, ",")) {
+        key_event ev[16];
+        double at;
+        char c;
+        int d;
+        if (sscanf(tok, "%lf %c %d", &at, &c, &d) != 3)
+            continue;
+        btkb_keys_tick(&k, at, ev, 16);
+        btkb_keys_feed(&k, c == 's' ? BTKB_SPACE : BTKB_DOT1 + (c - '1'), d, at, ev, 16, NULL, NULL);
+        strcat(out, btkb_keys_held(&k) ? "1" : "0");
+    }
+}
+
+static void held_checks(void)
+{
+    char got[64], d[160];
+    int ok;
+    /* dot 1 passed on, then let go; dot 7 waiting, then gone on as a bar (after its 80 ms), then let go; M-chord
+       with dot 7 (the gesture's keys), all let go */
+    held_after_each("0.10 1 1, 0.20 1 0", got);
+    ok = !strcmp(got, "10");
+    held_after_each("0.10 7 1, 0.30 7 0", d);
+    ok = ok && !strcmp(d, "10");
+    snprintf(got + strlen(got), sizeof got - strlen(got), " %s", d);
+    held_after_each("0.10 7 1, 0.11 1 1, 0.12 3 1, 0.13 4 1, 0.14 s 1, 0.30 1 0, 0.31 3 0, 0.32 4 0, 0.33 s 0, "
+                    "0.34 7 0", d);
+    ok = ok && !strcmp(d, "1111111110");
+    snprintf(got + strlen(got), sizeof got - strlen(got), " %s", d);
+    held_after_each("0.10 8 1", d);                     /* dot 8 down, still waiting: held */
+    ok = ok && !strcmp(d, "1");
+    snprintf(got + strlen(got), sizeof got - strlen(got), " %s", d);
+    snprintf(d, sizeof d, "[%s], want [10 10 1111111110 1]", got);
+    check("held: keys passed on, a waiting 7 or 8 and a gesture's, until let go", ok, d);
+}
+
 static void server_checks(void)
 {
     server s;
@@ -530,6 +578,7 @@ int main(int argc, char **argv)
         return 0;
     }
     keys_checks();
+    held_checks();
     server_checks();
     table_checks();
     printf("%s: %d failure%s\n", failures ? "FAIL" : "ok", failures, failures == 1 ? "" : "s");

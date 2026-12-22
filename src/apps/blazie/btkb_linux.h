@@ -60,7 +60,8 @@ typedef struct {
     int seen;                           /* a gesture's keys so far (G_* bits; 0: no gesture) */
     int swallow;                        /* its keys still down: their ups are the gesture's */
     int global[BTKB_MAX_GLOBAL], n_global;  /* the global commands' chords (the server's bits: dots 0-7, space 8) */
-    int brltty;                         /* BTKB_BRLTTY's chord, for btkb_inject_chord */
+    int brltty;                         /* BTKB_BRLTTY's chord: the reader thread hands it to BRLTTY with the key's
+                                           answer (KB_MSG_INJECT_CHORD) */
 } btkb_keys;
 
 /* what a gesture asks for (btkb_keys_feed's *action); BTKB_BRLTTY: a global command, its chord in k->brltty */
@@ -82,6 +83,9 @@ void btkb_keys_reset(btkb_keys *k);
 void btkb_keys_globals(btkb_keys *k, const int *chords, int n);
 /* 1 while a gesture's keys are still down (the menu waits for them before it gives the keyboard back) */
 int btkb_keys_busy(const btkb_keys *k);
+/* 1 while any of the chord keys is down: passed on to the unit, a 7 or 8 waiting, or a gesture's (the keyboard is not
+   given up for another console until none is).  The panel's keys go on as they are and are not counted */
+int btkb_keys_held(const btkb_keys *k);
 
 /* ---- the server (Linux) ------------------------------------------------------------------------------------------ */
 typedef struct {
@@ -117,10 +121,15 @@ int btkb_fd(const btkb *b);
 int btkb_read(btkb *b, btkb_msg *out, int cap);
 /* 1 while a gesture's keys are still down (btkb_keys_busy, asked of the reader thread's keys) */
 int btkb_busy(btkb *b);
+/* 1 while any chord key is down (btkb_keys_held, asked of the reader thread's keys) */
+int btkb_held(btkb *b);
 
 /* The console in front (/sys/class/tty/tty0/active: tty1 is 1); 0 when that cannot be read.  BLAZIE_BT_CONSOLE names
    another file to read it from (the tests'). */
 int btkb_console(void);
+/* The console this program runs on (its standard input /dev/ttyN: N); 0 when that is not a console (a terminal
+   window, ssh, a pty) */
+int btkb_own_console(void);
 
 /* The chords BRLTTY's table runs a program for in its default context with Space and dot 7 or 8, M-chord and Z-chord
    with dot 7 left out (the program's), in the table's order: how many, at most cap; 0 with no table.  The table: NULL
