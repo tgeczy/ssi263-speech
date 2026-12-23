@@ -87,13 +87,14 @@ static void stop(int sig) { (void)sig; stopping = 1; }
 
 /* The device's battery to the unit's gauge (bt_battery.h), so the Braille Lite's status menu % says what the device
    has.  Read at the start, after every resume (a unit replaced while paused gets it then) and every 30 s while
-   running.  BLAZIE_BT_POWER_SUPPLY: the tests' own power_supply folder.  Without a battery the unit keeps its 100. */
+   running.  BLAZIE_BT_POWER_SUPPLY and BLAZIE_BT_BATTERY_LEVEL: the tests' own power_supply folder and BT Speak
+   battery-level file.  Without a battery the unit keeps its 100. */
 static void pass_battery(void)
 {
-    const char *root = getenv("BLAZIE_BT_POWER_SUPPLY");
+    const char *root = getenv("BLAZIE_BT_POWER_SUPPLY"), *level = getenv("BLAZIE_BT_BATTERY_LEVEL");
     int percent, charging;
     next_battery = now() + BATTERY_EVERY_S;
-    if (btb_read(root && *root ? root : BTB_ROOT, &percent, &charging))
+    if (btb_read_device(root && *root ? root : BTB_ROOT, level && *level ? level : BTB_LEVEL, &percent, &charging))
         emu_battery(unit, percent, charging);
 }
 
@@ -380,6 +381,8 @@ int main(int argc, char **argv)
     struct sigaction sa = {0};
     const char *battery_break = getenv("BT_BATTERY_BREAK");   /* the tests' control (bt_battery.h) */
     btb_status_break = battery_break && !strcmp(battery_break, "status");
+    btb_current_break = battery_break && !strcmp(battery_break, "current");
+    btb_level_break = battery_break && !strcmp(battery_break, "level");
     if (argc == 3 && !strcmp(argv[1], "--catalog")) return catalog(argv[2]);
     if (argc != 6 && argc != 7) {
         fprintf(stderr, "usage: blazie_bt FIRMWARE FACTORY_STATE|- SAVED_STATE AUDIO_DEVICE RATE [bl|tns]\n");

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from worker import Worker, WorkerError
@@ -68,6 +69,16 @@ class WorkerTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.saved = Path(self.tmp.name) / "english.state"
+        # An empty power_supply folder of the test's own and no BT Speak battery-level file: no battery, so the unit
+        # keeps its 100 percent whatever the machine running the tests has (a BT Speak has the file).  The battery
+        # tests lay out their own.
+        self.power = Path(self.tmp.name) / "power_supply"
+        self.power.mkdir()
+        self.level = Path(self.tmp.name) / "battery-level"
+        environ = mock.patch.dict(os.environ, {"BLAZIE_BT_POWER_SUPPLY": str(self.power),
+                                               "BLAZIE_BT_BATTERY_LEVEL": str(self.level)})
+        environ.start()
+        self.addCleanup(environ.stop)
 
     def start(self):
         worker = Worker(EXE, FIRMWARE, FACTORY, self.saved, "-")
@@ -412,15 +423,12 @@ class WorkerTests(unittest.TestCase):
     def test_device_battery_reaches_the_status_menu(self):
         # The device's own battery (bt_battery.c, from a power_supply folder laid out as the BT Braille's) is what the
         # status menu's % (dots 1-4-6) says, and a change is said after the next resume.  BT_BATTERY_BREAK=status,
-        # the control, reads status first: the BT Braille's "Unknown" on its charger says "not charging".
-        power = Path(self.tmp.name) / "power_supply"
-        gauge = power / "max170xx_battery"
-        gauge.mkdir(parents=True)
+        # the control, reads status alone: the BT Braille's "Unknown" on its charger says "not charging".
+        gauge = self.power / "max170xx_battery"
+        gauge.mkdir()
         for name, value in (("type", "Battery"), ("status", "Unknown"), ("capacity", "42"),
                             ("current_now", "312500")):
             (gauge / name).write_text(value + "\n")
-        os.environ["BLAZIE_BT_POWER_SUPPLY"] = str(power)
-        self.addCleanup(os.environ.pop, "BLAZIE_BT_POWER_SUPPLY", None)
         worker = self.start()
         worker.request("RESUME", "RUNNING")
         time.sleep(8)  # the unit started and its greeting said, as test_battery.c's
@@ -429,6 +437,23 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.percent(worker, "#DB@3P *>G+"), "#DB@3P *>G+")  # 42 percent charging
         (gauge / "capacity").write_text("41\n")
         (gauge / "current_now").write_text("-187500\n")
+        worker.request("PAUSE", "PAUSED")
+        worker.request("RESUME", "RUNNING")
+        self.assertEqual(self.percent(worker, "#DA@3P N *>G+"), "#DA@3P N *>G+")
+        worker.close()
+
+    def test_bt_speak_battery_reaches_the_status_menu(self):
+        # The BT Speak has no power_supply battery: its power monitor writes /var/lib/BTSpeak/battery-level instead,
+        # "84%" or "84%, charging", and that is what the status menu's % says.  BT_BATTERY_BREAK=level, the control,
+        # reads the power supply class alone, as #92 did: the unit keeps its 100 percent.
+        self.level.write_text("42%, charging\n")
+        worker = self.start()
+        worker.request("RESUME", "RUNNING")
+        time.sleep(8)  # the unit started and its greeting said, as above
+        worker.send("KEY 0 {chord}".format(chord=0x4C))  # 34-chord: the status menu
+        time.sleep(3)
+        self.assertEqual(self.percent(worker, "#DB@3P *>G+"), "#DB@3P *>G+")  # 42 percent charging
+        self.level.write_text("41%\n")
         worker.request("PAUSE", "PAUSED")
         worker.request("RESUME", "RUNNING")
         self.assertEqual(self.percent(worker, "#DA@3P N *>G+"), "#DA@3P N *>G+")

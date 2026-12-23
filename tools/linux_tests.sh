@@ -587,10 +587,14 @@ check "emulator: braille display wiring and latch" ./build/linux/test_display
 if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
     check "emulator: BT frontend, launcher and native worker" env BLAZIE_TEST_FIRMWARE="$DATA" \
         python3 -m unittest discover -s src/platforms/btspeak -p 'test_*.py'
-    control "emulator: BT worker's battery CONTROL (status first, must fail)" \
+    control "emulator: BT worker's battery CONTROL (status alone, must fail)" \
         "^FAIL test_device_battery_reaches_the_status_menu: '#DB@3P N \*>G\+' != '#DB@3P \*>G\+'" \
         "^worker: 1 of 1 FAILED$" -- env BLAZIE_TEST_FIRMWARE="$DATA" BT_BATTERY_BREAK=status \
         python3 src/platforms/btspeak/test_worker.py --control test_device_battery_reaches_the_status_menu
+    control "emulator: BT worker's BT Speak battery CONTROL (the power supply class alone, must fail)" \
+        "^FAIL test_bt_speak_battery_reaches_the_status_menu: '#AJJ@3P N \*>G\+' != '#DB@3P \*>G\+'" \
+        "^worker: 1 of 1 FAILED$" -- env BLAZIE_TEST_FIRMWARE="$DATA" BT_BATTERY_BREAK=level \
+        python3 src/platforms/btspeak/test_worker.py --control test_bt_speak_battery_reaches_the_status_menu
     # Controls mutate serve() only inside the mocked test fixture, never in the shipping helper.
     control "emulator: legacy BT recovery CONTROL (marker after stop, must fail)" \
         "^FAIL test_restore_marker_precedes_first_stop:" "^ok test_owner_exit_returns_and_closes_resources$" \
@@ -725,14 +729,22 @@ for b640 in june2003/BSPENG.BNS:june2003/bspeng_fresh.state issue15/BSPENG.BNS:i
     fi
 done
 # ... and the BT worker's reading of the device's battery for it (bt_battery.c; the worker's own check is test_worker.py's,
-# in the BT frontend's below).  The control reads status first: the BT Braille's gauge says "Unknown" on its charger
+# in the BT frontend's below).  The controls read status alone (the BT Braille's gauge says "Unknown" on its charger),
+# the current before a definite status (a gauge whose current has the other sign), and the power supply class alone
+# (the BT Speak has no battery there, only its power monitor's battery-level file)
 check "emulator: the BT device's battery" ./build/linux/test_bt_battery
-control "emulator: the BT device's battery CONTROL (status first, must fail)" \
+control "emulator: the BT device's battery CONTROL (status alone, must fail)" \
     "^FAIL BT Braille on its charger +99%, not charging" "^ok +status only: Charging" "^FAILED$" \
     -- env BT_BATTERY_BREAK=status ./build/linux/test_bt_battery
+control "emulator: the BT device's battery CONTROL (the current before the status, must fail)" \
+    "^FAIL Discharging, current the other sign +62%, charging" "^ok +BT Braille on its charger" "^FAILED$" \
+    -- env BT_BATTERY_BREAK=current ./build/linux/test_bt_battery
 control "emulator: the BT device's battery CONTROL (a Bluetooth keyboard's taken, must fail)" \
     "^FAIL a Bluetooth keyboard's battery alone +20%, not charging" "^ok +BT Braille on its charger" "^FAILED$" \
     -- env BT_BATTERY_BREAK=scope ./build/linux/test_bt_battery
+control "emulator: the BT device's battery CONTROL (the power supply class alone, must fail)" \
+    "^FAIL BT Speak on its charger +no battery" "^ok +BT Braille on its charger" "^FAILED$" \
+    -- env BT_BATTERY_BREAK=level ./build/linux/test_bt_battery
 # the Braille Lite's braille display and its two advance bars (bl_board.h bl_display, bl_bars; test_emu_unit checks
 # them in every Braille Lite run above): the Spanish unit too, and the Braille 'n Speak 2000 has no display -- each when
 # its firmware is there.  The control sends the bars as port 40h bit 7, where the shells used to (the firmware never
