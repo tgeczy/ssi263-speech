@@ -179,9 +179,11 @@ battery: "41 percent not charging", "99 percent charging". The unit asks its gas
 (`src/csrc/blazie/bl_gauge.h`, from the firmware's port traffic and the gauge's data sheet), and the worker gives the
 gauge what the device has (`bt_battery.c`): the battery's capacity from Linux's power supply class (the device's own: a
 connected Bluetooth keyboard's or headset's battery is listed there too, and passed over), and charging as its status
-says, or, where the status says "Unknown" (as the BT Braille's gauge always does), when more than 50 mA flows in. It is
-read when the unit starts, each time it resumes and every 30 seconds while it runs. Without a battery the unit says 100
-percent, not charging, as in the other emulators. The Type 'n Speak has no gauge, only a low-battery line: at 15 percent
+says, or, where the status says "Unknown" (as the BT Braille's gauge always does), when more than 50 mA flows in. The
+BT Speak has no battery in the power supply class (its gauge is an ADC its power-monitor service reads), so there it is
+the file that service writes, `/var/lib/BTSpeak/battery-level`: "84%", or "84%, charging". It is read when the unit
+starts, each time it resumes and every 30 seconds while it runs. Without a battery the unit says 100 percent, not
+charging, as in the other emulators. The Type 'n Speak has no gauge, only a low-battery line: at 15 percent
 or less, not charging, it says "battery low." up to five times from each start, about 26 seconds apart, as the unit did
 on its own battery. The Braille 'n Speak 640 has the same kind of line, read with each key: low, it says "battery low."
 with the next key you press and with each of the five after it; then it is quiet, its keys as long as with the line
@@ -500,8 +502,8 @@ with `BLAZIE_TEST_ON_BT_DEVICE=1`, so the test machine's own detection is expect
 | `entrypoint.py` | Shared entry point for the frontend and its private supervised helper. |
 | `worker.py` | The native worker's pipe protocol: start, bounded requests and replies, `BRAILLE` frames, logged queue-full warnings, close and abort. No BT UI imports. |
 | `backend.c` | The native worker (`build/linux/blazie_bt`): one unit from `src/apps/blazie/emu_unit.c` with the Linux audio code, its commands on stdin, saves to a flushed temporary file renamed over the state. |
-| `bt_battery.c` | The device's battery from Linux's power supply class, for the Braille Lite's gauge (The battery above). |
-| `test_bt_battery.c` | Its test (`build/linux/test_bt_battery`), on power supply folders laid out as the BT Braille's and a laptop's; `BT_BATTERY_BREAK=status`, `current` and `scope` are its controls. |
+| `bt_battery.c` | The device's battery from Linux's power supply class, or the BT Speak's battery-level file, for the Braille Lite's gauge (The battery above). |
+| `test_bt_battery.c` | Its test (`build/linux/test_bt_battery`), on power supply folders laid out as the BT Braille's and a laptop's and battery-level files as the BT Speak's; `BT_BATTERY_BREAK=status`, `current`, `scope` and `level` are its controls. |
 | `keymap.py` | Six-dot chords from the device's key events: held keys, the menu and deep-escape chords, other chords with dots 7 and 8 ignored or passed to the device. |
 | `global_commands.py` | The device's own commands with dot 7 or 8 (the time, the date, the battery, the modes), read from BRLTTY's `prologue.kti`, passed to the device. |
 | `tns_keyboard.py` | Six-dot computer braille to the Type 'n Speak's key names (Type 'n Speak only). |

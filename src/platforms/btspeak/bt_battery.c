@@ -9,6 +9,7 @@
 int btb_status_break;
 int btb_scope_break;
 int btb_current_break;
+int btb_level_break;
 
 /* one line of a supply's attribute, its newline dropped; 0 when it has none */
 static int attr(const char *root, const char *supply, const char *name, char *out, int cap)
@@ -67,4 +68,37 @@ int btb_read(const char *root, int *percent, int *charging)
     }
     closedir(d);
     return found;
+}
+
+/* The BT Speak's battery: none in the power supply class (its gauge is an ADC on SPI that its power-monitor service
+   reads), only the file that service writes each minute and at each charger change, "84%" or "84%, charging" -- that
+   word translated (gettext), so anything after the % is charging.  The service rewrites the file in place, so a read
+   can find it empty or cut short: that is no reading, and the unit keeps what it had. */
+int btb_read_level(const char *path, int *percent, int *charging)
+{
+    char v[64], *end;
+    long cap;
+    FILE *f = fopen(path, "r");
+    size_t n;
+    if (!f)
+        return 0;
+    n = fread(v, 1, sizeof v - 1, f);
+    fclose(f);
+    v[n] = 0;
+    if (v[0] < '0' || v[0] > '9')
+        return 0;
+    cap = strtol(v, &end, 10);
+    if (*end != '%')
+        return 0;
+    end++;
+    *percent = cap > 100 ? 100 : (int)cap;
+    *charging = end[strspn(end, " \t\r\n")] != 0;
+    return 1;
+}
+
+int btb_read_device(const char *root, const char *level, int *percent, int *charging)
+{
+    if (btb_read(root, percent, charging))
+        return 1;
+    return !btb_level_break && btb_read_level(level, percent, charging);
 }

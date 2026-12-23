@@ -289,6 +289,9 @@ if [ -f src/platforms/btspeak/test_bt_battery.c ]; then
     control "emulator: the BT device's battery CONTROL (a Bluetooth keyboard's taken, must fail)" \
         "^FAIL a Bluetooth keyboard's battery alone +20%, not charging" "^ok +BT Braille on its charger" "^FAILED$" \
         -- env BT_BATTERY_BREAK=scope ./$B/test_bt_battery
+    control "emulator: the BT device's battery CONTROL (the power supply class alone, must fail)" \
+        "^FAIL BT Speak on its charger +no battery" "^ok +BT Braille on its charger" "^FAILED$" \
+        -- env BT_BATTERY_BREAK=level ./$B/test_bt_battery
 fi
 check "emulator: the sound buffer (simulated card)" ./$B/test_audio
 control "emulator: sound buffer CONTROL (the 0.7.0 draft's four blocks, must fail)" \
