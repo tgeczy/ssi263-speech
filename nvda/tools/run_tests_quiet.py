@@ -170,7 +170,10 @@ def main():
         return small_run(sys.argv[2])
     if len(sys.argv) > 2 and sys.argv[1] == "--from-the-persons-desktop":
         # as a person starts a run: from the desktop on the screen (this test itself is on the tests' own when the
-        # suite runs it), with no console window of its own
+        # suite runs it), with Windows' own boxes as a person has them (the suite has switched them off for all it
+        # starts, this test too: left so, the errors control could not fail under the suite -- it passed there, and
+        # failed only when run by hand), and no console window of its own
+        ctypes.WinDLL("kernel32").SetErrorMode(0)
         return hidden_desktop.run_on(PERSONS, [PY, ME, "--run", sys.argv[2]], no_window=True)
     brk = os.environ.get("RUN_TESTS_QUIET_BREAK", "")
     env = dict(os.environ)
