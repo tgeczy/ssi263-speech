@@ -6,7 +6,11 @@
                                                 The sheet's tB, 3 ms, is what a break must last to be sure of; the
                                                 firmware's lasts 3.07 ms, and 2.97 ms with the double-speed upgrade on
                                                 (its delays are timed, not counted, but not exactly): read as tB, the
-                                                % waited for ever with the upgrade on (test_battery) */
+                                                % waited for ever with the upgrade on (test_battery).  The firmware's
+                                                0 is 2.18 ms, so 70 us under this: nothing stretches it, since every
+                                                image with the gauge sends the break, the command and the reply between
+                                                a DI and an EI (7165h-7181h in BL2ENG.BNS; its delay at 0B33h is a loop
+                                                of IN0s) and the board raises no NMI */
 #define BQG_TB_S 3.0e-3                      /* the control's (bqg_tb_break) */
 #define BQG_SAMPLE_S 1.125e-3                /* the host's bit, read here after its fall: between tDSU (750 us, a 1
                                                 is high by then) and tDV (1.5 ms, a 0 still low) */

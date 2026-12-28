@@ -8,6 +8,8 @@
 
 int btb_status_break;
 int btb_scope_break;
+int btb_current_break;
+int btb_level_break;
 
 /* one line of a supply's attribute, its newline dropped; 0 when it has none */
 static int attr(const char *root, const char *supply, const char *name, char *out, int cap)
@@ -25,6 +27,20 @@ static int attr(const char *root, const char *supply, const char *name, char *ou
     out[n] = 0;
     out[strcspn(out, "\n")] = 0;
     return *out != 0;               /* an empty reading (the gauge in a bad state) is none */
+}
+
+/* a definite status first ("Charging" is charging; "Discharging", "Not charging" and "Full" are not), whatever sign
+   the gauge gives its current; the current only where the status says nothing ("Unknown", as the MAX17260's driver
+   always does, or none) */
+static int is_charging(const char *root, const char *supply)
+{
+    char st[64], cur[64];
+    int has_status = attr(root, supply, "status", st, sizeof st);
+    int has_current = !btb_status_break && attr(root, supply, "current_now", cur, sizeof cur);
+    int definite = has_status && strcmp(st, "Unknown") != 0;
+    if (has_current && (!definite || btb_current_break))
+        return strtol(cur, NULL, 10) > BTB_CHARGING_UA;
+    return has_status && !strcmp(st, "Charging");
 }
 
 int btb_read(const char *root, int *percent, int *charging)
@@ -47,12 +63,42 @@ int btb_read(const char *root, int *percent, int *charging)
             continue;
         cap = strtol(v, NULL, 10);
         *percent = cap < 0 ? 0 : cap > 100 ? 100 : (int)cap;
-        if (!btb_status_break && attr(root, e->d_name, "current_now", v, sizeof v))
-            *charging = strtol(v, NULL, 10) > BTB_CHARGING_UA;
-        else
-            *charging = attr(root, e->d_name, "status", v, sizeof v) && !strcmp(v, "Charging");
+        *charging = is_charging(root, e->d_name);
         found = 1;
     }
     closedir(d);
     return found;
+}
+
+/* The BT Speak's battery: none in the power supply class (its gauge is an ADC on SPI that its power-monitor service
+   reads), only the file that service writes each minute and at each charger change, "84%" or "84%, charging" -- that
+   word translated (gettext), so anything after the % is charging.  The service rewrites the file in place, so a read
+   can find it empty or cut short: that is no reading, and the unit keeps what it had. */
+int btb_read_level(const char *path, int *percent, int *charging)
+{
+    char v[64], *end;
+    long cap;
+    FILE *f = fopen(path, "r");
+    size_t n;
+    if (!f)
+        return 0;
+    n = fread(v, 1, sizeof v - 1, f);
+    fclose(f);
+    v[n] = 0;
+    if (v[0] < '0' || v[0] > '9')
+        return 0;
+    cap = strtol(v, &end, 10);
+    if (*end != '%')
+        return 0;
+    end++;
+    *percent = cap > 100 ? 100 : (int)cap;
+    *charging = end[strspn(end, " \t\r\n")] != 0;
+    return 1;
+}
+
+int btb_read_device(const char *root, const char *level, int *percent, int *charging)
+{
+    if (btb_read(root, percent, charging))
+        return 1;
+    return !btb_level_break && btb_read_level(level, percent, charging);
 }

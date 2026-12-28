@@ -44,7 +44,11 @@
  * gives one of its counted warnings (a count of five, at DA79h in the June 2003 build) within seconds; the next key
  * notes it again.  Read by running it, both English builds and the Polish: from the factory state, the line low, a key
  * (34-chord) brings one warning, also with the line low from the start; charging, or at 50 percent, none.  Must
- * fail: BL_BATTERY_LOW_BREAK=1, the line left clear (bl_board.h bl_battery_low_break): no warning.
+ * fail: BL_BATTERY_LOW_BREAK=1, the line left clear (bl_board.h bl_battery_low_break): no warning.  It does not
+ * repeat for ever: run with a key every 25 to 60 s, all three builds said it with each of the first six keys (the
+ * count used by the first five) and then no more, each key from the seventh as long as with the line clear (720-760
+ * ms against 680-740, the June 2003 English, whose D40Fh stays 1 from the sixth) -- read by running, not checked
+ * here.
  */
 #include <stdio.h>
 #include <stdlib.h>

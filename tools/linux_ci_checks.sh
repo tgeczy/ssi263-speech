@@ -278,6 +278,30 @@ if [ -f src/apps/blazie/test_btkb.c ]; then
         "^ok +removal: the menus exactly as they were" "^btspeak deb: FAILED$" \
         -- env BTSPEAK_INSTALL_BREAK=copy sh tools/btspeak_deb_test.sh
 fi
+# the Braille Lite's battery gauge alone, and the BT worker's reading of the device's battery (linux_tests.sh runs the
+# units' firmware against them); a commit from before #92 has neither
+if [ -f src/platforms/btspeak/test_bt_battery.c ]; then
+    check "emulator: the battery gauge" ./$B/test_battery unit
+    control "emulator: battery gauge CONTROL (bits reversed, must fail)" \
+        "^FAIL unit: a read \(the sheet's Figure 3\) +read A6h" "^ok +unit: no gauge, no reply" "^FAILED$" \
+        -- env BL_GAUGE_BREAK=msb ./$B/test_battery unit
+    control "emulator: battery gauge CONTROL (the 3 ms break, double speed, must fail)" \
+        "^FAIL unit: the double-speed upgrade's break +no reply" "^ok +unit: a read " "^FAILED$" \
+        -- env BL_GAUGE_BREAK=tb ./$B/test_battery unit
+    check "emulator: the BT device's battery" ./$B/test_bt_battery
+    control "emulator: the BT device's battery CONTROL (status alone, must fail)" \
+        "^FAIL BT Braille on its charger +99%, not charging" "^ok +status only: Charging" "^FAILED$" \
+        -- env BT_BATTERY_BREAK=status ./$B/test_bt_battery
+    control "emulator: the BT device's battery CONTROL (the current before the status, must fail)" \
+        "^FAIL Discharging, current the other sign +62%, charging" "^ok +BT Braille on its charger" "^FAILED$" \
+        -- env BT_BATTERY_BREAK=current ./$B/test_bt_battery
+    control "emulator: the BT device's battery CONTROL (a Bluetooth keyboard's taken, must fail)" \
+        "^FAIL a Bluetooth keyboard's battery alone +20%, not charging" "^ok +BT Braille on its charger" "^FAILED$" \
+        -- env BT_BATTERY_BREAK=scope ./$B/test_bt_battery
+    control "emulator: the BT device's battery CONTROL (the power supply class alone, must fail)" \
+        "^FAIL BT Speak on its charger +no battery" "^ok +BT Braille on its charger" "^FAILED$" \
+        -- env BT_BATTERY_BREAK=level ./$B/test_bt_battery
+fi
 check "emulator: the sound buffer (simulated card)" ./$B/test_audio
 control "emulator: sound buffer CONTROL (the 0.7.0 draft's four blocks, must fail)" \
     "^FAIL busy machine: no gap after 10 s +[0-9]{2,} gaps after 10 s" \
