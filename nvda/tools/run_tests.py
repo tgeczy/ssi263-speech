@@ -10,6 +10,11 @@ utterance (a fix claimed without a test that fails on the bug is how 0.6.0 shipp
 --quick is the everyday run: the controls are more than half the suite's work (2663 of 5214 s, 2026-10-29), and a
 control proves its test can see its bug, which changes only when the test or what it guards does.  Run the full suite
 then, and before every release.
+
+Nothing of a run is seen or heard: it starts itself again on a desktop of its own (tools/hidden_desktop.py), where
+no window can come in front of the person at the machine or take their keyboard, and it listens to every program its
+checks start (tools/sound_watch.py): a check that was heard through the sound card fails.  run_tests_quiet.py holds
+it to both.  SSI263_TESTS_VISIBLE=1 leaves a run on the desktop it was started from, to watch a check by eye.
 """
 import hashlib
 import os
@@ -17,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -24,6 +30,10 @@ from concurrent.futures import ThreadPoolExecutor
 sys.stdout.reconfigure(errors="replace")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(HERE)), "tools"))
+import hidden_desktop  # noqa: E402  (the desktop nobody sees, and a job for each check)
+import sound_watch  # noqa: E402  (what a check's programs play)
+SOUND_CARD = sound_watch.card()         # a sound card to play through: the checks of "nothing is heard" need one
 QUICK = "--quick" in sys.argv[1:]
 NVDA = ([a for a in sys.argv[1:] if not a.startswith("--")] or [r"C:\Program Files\NVDA"])[0]
 PY = sys.executable
@@ -38,15 +48,18 @@ LIMIT = 240          # seconds, per check
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
-def check(name, argv, env=None, cwd=HERE, ok=None, expect_fail=False, fail_marks=(), fail_codes=(1,), alone=False):
+def check(name, argv, env=None, cwd=HERE, ok=None, expect_fail=False, fail_marks=(), fail_codes=(1,), alone=False,
+          plays=False):
     """A must-fail control (expect_fail) names the failure it must show (after Astra, Reply 97): an exit code from
     fail_codes AND every regex in fail_marks found in its output (the intended diagnostic, and the completed
     inventory where it runs several cases).  A crash, a silent exit, an empty output or a timeout is not that.
     alone: it measures wall-clock time (a response in ms), which the suite's own load would move; it runs after the
-    others, one at a time."""
+    others, one at a time.
+    plays: it puts something through the sound card on purpose (the quiet guard's tone of one step, too low to
+    hear); every other check that is heard fails (run())."""
     assert not expect_fail or fail_marks, "a must-fail control needs fail_marks: %s" % name
     return dict(name=name, argv=argv, env=env or {}, cwd=cwd, ok=ok, expect_fail=expect_fail,
-                fail_marks=tuple(fail_marks), fail_codes=tuple(fail_codes), alone=alone)
+                fail_marks=tuple(fail_marks), fail_codes=tuple(fail_codes), alone=alone, plays=plays)
 
 
 CHECKS = []
@@ -332,6 +345,42 @@ CHECKS.append(check("run_tests --quick CONTROL (a check lost, must fail)", [PY, 
                     env={"RUN_TESTS_QUICK_BREAK": "drop"}, expect_fail=True,
                     fail_marks=[r"^FAIL quick mode runs every check: not so for 1,", r"^ok +quick mode runs no control",
                                 r"^control judgement: 1 FAILED$"]))
+# ... and the run itself is neither seen nor heard, and leaves nothing running (run_tests_quiet.py: a small run
+# through the real main(), started as a person starts one, from the desktop on the screen).  Its tone of one step,
+# 88 dB down, is played on purpose (plays): the meter reads it and nobody hears it.  The controls: the run left on
+# the desktop it was started from; what a check played never asked about; a check ended alone, in no job of its own;
+CHECKS.append(check("run_tests: a run is neither seen nor heard, nothing left running", [PY, "run_tests_quiet.py"],
+                    plays=True))
+CHECKS.append(check("run_tests quiet CONTROL (the run on the desktop it was started from, must fail)",
+                    [PY, "run_tests_quiet.py"], env={"RUN_TESTS_QUIET_BREAK": "desk"}, expect_fail=True, plays=True,
+                    # (box too: no box is put up in front of a person)
+                    fail_marks=[r"^FAIL desk .* ran on 'Default'$", r"^ok +tree ", r"^FAIL box ", r"^ok +left ",
+                                r"^ok +errors ", r"^quiet: 2 FAILED$"]))
+if SOUND_CARD:                      # (without one nothing can be played, and the test says so)
+    CHECKS.append(check("run_tests quiet CONTROL (what a check played never asked about, must fail)",
+                        [PY, "run_tests_quiet.py"], env={"RUN_TESTS_QUIET_BREAK": "heard"}, expect_fail=True,
+                        plays=True, fail_marks=[r"^ok +desk ", r"^FAIL heard .*PASSED, unheard$", r"^ok +allowed ",
+                                                r"^ok +tree ", r"^quiet: 1 FAILED$"]))
+CHECKS.append(check("run_tests quiet CONTROL (a check ended alone, in no job of its own, must fail)",
+                    [PY, "run_tests_quiet.py"], env={"RUN_TESTS_QUIET_BREAK": "tree"}, expect_fail=True, plays=True,
+                    # (with a sound card heard and listened too: a check's programs are known by its job)
+                    fail_marks=[r"^ok +desk ", r"^FAIL tree .*STILL RUNNING$", r"^ok +box ", r"^FAIL left .*NOT named",
+                                r"^quiet: [24] FAILED$"]))
+# ... a check that stands still never asked what box it has up; Windows' own boxes (a program that cannot start, a
+# crash) left on for the checks
+CHECKS.append(check("run_tests quiet CONTROL (a check out of time never asked what it waits at, must fail)",
+                    [PY, "run_tests_quiet.py"], env={"RUN_TESTS_QUIET_BREAK": "box"}, expect_fail=True, plays=True,
+                    fail_marks=[r"^ok +desk ", r"^ok +tree ", r"^FAIL box .*NOT said", r"^ok +errors ",
+                                r"^quiet: 1 FAILED$"]))
+if SOUND_CARD:                      # ... and the listening never started: a run not listened to has not passed
+    CHECKS.append(check("run_tests quiet CONTROL (the run never listened to, must fail)",
+                        [PY, "run_tests_quiet.py"], env={"RUN_TESTS_QUIET_BREAK": "deaf"}, expect_fail=True,
+                        plays=True, fail_marks=[r"^ok +desk ", r"^FAIL heard .*PASSED, unheard$", r"^ok +tree ",
+                                                r"^FAIL listened .*NOT listened to: the run fails for it$",
+                                                r"^quiet: 2 FAILED$"]))
+CHECKS.append(check("run_tests quiet CONTROL (Windows' own boxes left on, must fail)",
+                    [PY, "run_tests_quiet.py"], env={"RUN_TESTS_QUIET_BREAK": "errors"}, expect_fail=True, plays=True,
+                    fail_marks=[r"^ok +desk ", r"^ok +box ", r"^FAIL errors .* are ON$", r"^quiet: 1 FAILED$"]))
 CHECKS.append(check("slider_fuzz", [PY, "slider_fuzz.py", "150", "7"], env={"SIM_SPEED": "10"}))
 CHECKS.append(check("cut_test", [PY, "cut_test.py"], env={"CUTS": "0.1", "CUT_REPS": "2"},
                     ok=lambda out: re.search(r"tail bug in 0 of", out) is not None))
@@ -1031,6 +1080,21 @@ if os.path.isfile(os.path.join(EMU, "test_emu_unit.exe")):
                             env={"EMU_FACTORY_BREAK": "1"}, expect_fail=True, alone=True,
                             fail_marks=[r"^FAIL question .*Braille Lite 2000 \(English\)", r"^FAIL kept +.*CHANGED",
                                         r"^FAIL reset ", r"^factory after a failed start: 3 FAILED$"]))
+        # the program is neither seen nor heard in its tests (main_win.c's BLAZIE_EMU_TESTS: its messages written to
+        # a file in place of boxes, which ding, and silence to the sound card): a message nobody expected fails
+        # the test, and so does anything of the unit's sound reaching the card -- the second control's is one step
+        # either way, 88 dB down, played on purpose (plays)
+        CHECKS.append(check("Blazie emulator: factory CONTROL (a message nobody expected, must fail)", _FACTORY,
+                            env={"BLAZIE_EMU_TESTS_BREAK": "box"}, expect_fail=True, alone=True,
+                            fail_marks=[r"^ok +question ", r"^ok +reset ",
+                                        r"^FAIL messages .*A message nobody expects",
+                                        r"^factory after a failed start: 1 FAILED$"]))
+        if SOUND_CARD:
+            CHECKS.append(check("Blazie emulator: factory CONTROL (the unit's sound to the card, must fail)",
+                                _FACTORY, env={"BLAZIE_EMU_TESTS_BREAK": "sound"}, expect_fail=True, alone=True,
+                                plays=True, fail_marks=[r"^ok +reset ", r"^ok +messages ",
+                                                        r"^FAIL unheard .*: HEARD$",
+                                                        r"^factory after a failed start: 1 FAILED$"]))
     # #87: the program, its firmware and its APPDATA in folders named beyond the code page: the unit starts and is saved
     # (the manifest's UTF-8 code page); the control runs blazie_emu_ansi.exe, the program without it
     if os.path.isfile(os.path.join(EMU, "blazie_emu_ansi.exe")):
@@ -3446,34 +3510,110 @@ def selected(checks, quick):
     return out[1:] if brk == "drop" else out    # the guard's control: quick loses a check too
 
 
+class Listening:
+    """The sound watch for a run (tools/sound_watch.py): every program a check starts is listened to, and what was
+    heard is the check's.  A check's programs are those of its job (run()), asked afresh at each reading."""
+
+    def __init__(self):
+        self.lock = threading.Lock()        # held while a job is asked, so none is asked after it was let go
+        self.jobs = {}                      # a running check's job -> the check's name
+        self.dings = []                     # (seconds into the run, level, the checks running then)
+        self.t0 = time.perf_counter()
+        self.watch = sound_watch.Watch(who=self._who, ding=self._ding,
+                                       name=lambda pid: hidden_desktop.image_name(pid) or "pid %d" % pid)
+        if QUIET_BREAK != "deaf":           # (the control: the listening never started)
+            self.watch.start()
+
+    def _who(self):
+        with self.lock:
+            return dict((pid, name) for job, name in self.jobs.items() for pid in job.pids())
+
+    def _ding(self, level):
+        with self.lock:
+            self.dings.append((time.perf_counter() - self.t0, level, sorted(self.jobs.values())))
+
+    def add(self, job, name):
+        with self.lock:
+            self.jobs[job] = name
+
+    def done(self, job, name):
+        """the check has ended: ["program (how loud)"] for each of its programs that was heard"""
+        if job.pids():                      # something of it still runs: what it plays now is the check's too
+            self.watch.after_a_reading()
+        with self.lock:
+            self.jobs.pop(job, None)
+        return ["%s (loudest %.5f of 1)" % (prog, peak) for (_pid, whose), (prog, peak)
+                in sorted(self.watch.heard().items()) if whose == name and peak > 0]
+
+
+FAILED = os.path.join(HERE, "out", "failed")                # a failed check's whole output is kept here
+_listening = None
+QUIET_BREAK = os.environ.get("RUN_TESTS_QUIET_BREAK", "")   # run_tests_quiet.py's controls, named where each is read
+
+
+def listen():
+    """from here on run() listens to what its checks play; the one Listening of this process"""
+    global _listening
+    if _listening is None:
+        _listening = Listening()
+    return _listening
+
+
 def run(c):
+    """One check run to its end, or to LIMIT: (name, passed, seconds, why not, its last line).
+
+    The check and all it starts are in a job of their own (tools/hidden_desktop.py), so one that runs out of time
+    is ended with everything it started, and what it leaves running is ended and named.  With listen() on, a check
+    that was heard through the sound card fails, whatever else it did (check()'s plays excepted): the tests are run
+    beside a person at work, and nothing of them is to be heard or seen."""
     env = dict(os.environ, PYTHON_COLORS="0", **c["env"])
     t0 = time.perf_counter()
-    timed_out, code = False, None
+    timed_out, code, heard, left, waits = False, None, [], [], ""
+    p = subprocess.Popen(c["argv"], cwd=c["cwd"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         encoding="utf-8", errors="replace")
+    job = None if QUIET_BREAK == "tree" else hidden_desktop.job_around(p)   # (the control: the check alone ended)
+    if job and _listening:
+        _listening.add(job, c["name"])
     try:
-        p = subprocess.run(c["argv"], cwd=c["cwd"], env=env, capture_output=True, text=True, timeout=LIMIT,
-                           encoding="utf-8", errors="replace")
-        out, code = p.stdout + p.stderr, p.returncode
+        o, e = p.communicate(timeout=LIMIT)
+        out, code = o + e, p.returncode
         passed = code == 0 and (c["ok"](out) if c["ok"] else True)
         why = "" if passed else "exit %d" % code
     except subprocess.TimeoutExpired:
-        out, passed, why, timed_out = "", False, "TIMEOUT after %d s" % LIMIT, True
+        # what it stands at: a box on a desktop nobody sees is never answered ("box": the control, never asked)
+        boxes = [] if QUIET_BREAK == "box" else hidden_desktop.boxes_of((job.pids() if job else []) + [p.pid])
+        waits = "; it waits at a box nobody answers: %s" % " | ".join(boxes)[:300] if boxes else ""
+        if job:
+            job.kill()
+        p.kill()
+        p.communicate()
+        out, passed, why, timed_out = "", False, "TIMEOUT after %d s" % LIMIT + waits, True
+    finally:
+        if job:
+            left = job.left(but=(p.pid,))
+            if _listening:
+                heard = _listening.done(job, c["name"])
+            job.close()
     if c["expect_fail"]:
         passed, why = judge_control(c, code, out, timed_out)
+        why += waits
+    if heard and not c["plays"] and QUIET_BREAK != "heard":     # (the control: what was heard never asked about)
+        passed, why = False, "was HEARD through the sound card: %s" % ", ".join(heard)
     last = [ln for ln in out.splitlines() if ln.strip() and not ln.startswith("LOG")][-1:] or [""]
+    note = "  [left running, ended: %s]" % ", ".join(sorted(set(left))) if left else ""
     first_bad = [ln.strip() for ln in out.splitlines() if re.search(r"ended with|died|Error|FAILED|began with", ln)][:1]
     if not passed and first_bad:
         why = (why + ": " if why else "") + first_bad[0]
     if not passed:                      # the whole output kept: a failure seen only under the suite's load can be named
         try:
-            keep = os.path.join(HERE, "out", "failed")
+            keep = FAILED
             os.makedirs(keep, exist_ok=True)
             with open(os.path.join(keep, re.sub(r"[^A-Za-z0-9._-]+", "_", c["name"])[:120] + ".log"), "w",
                       encoding="utf-8") as f:
                 f.write("%s\nexit %s\n\n%s" % (" ".join(c["argv"]), code, out))
         except OSError:
             pass
-    return c["name"], passed, time.perf_counter() - t0, why, last[0][:90]
+    return c["name"], passed, time.perf_counter() - t0, why + note if why else "", last[0][:90] + note
 
 
 TIMES = os.path.join(HERE, "out", "check_times.json")     # each check's last time: the longest start first
@@ -3481,6 +3621,13 @@ TIMES = os.path.join(HERE, "out", "check_times.json")     # each check's last ti
 
 def main():
     import json
+    # The whole run on a desktop nobody sees (tools/hidden_desktop.py): no check's window comes up in front of the
+    # person at the machine or takes their keyboard.  SSI263_TESTS_VISIBLE=1 leaves it where it was started.
+    if not hidden_desktop.hidden() and not os.environ.get("SSI263_TESTS_VISIBLE"):
+        return hidden_desktop.rerun_hidden()
+    if QUIET_BREAK != "errors":             # (the control: Windows' own boxes left on)
+        hidden_desktop.no_system_boxes()    # a program that cannot start or crashes ends with its error, no box
+    ears = listen()
     t0 = time.perf_counter()
     todo = selected(CHECKS, QUICK)
     try:
@@ -3506,6 +3653,22 @@ def main():
     except OSError:
         pass
     skipped = len(CHECKS) - len(todo)
+    # a system sound (a message box's ding) belongs to no program, so to no check: said, with what ran then
+    ears.watch.stop()
+    for at, level, names in ears.dings[:8]:
+        print("note: a system sound was heard %.0f s into the run (level %.2f of 1), while these ran: %s" % (
+            at, level, "; ".join(names)[:400] or "none"))
+    if len(ears.dings) > 8:
+        print("note: and %d more system sounds after those" % (len(ears.dings) - 8))
+    # "no check was heard" is worth what the listening was: said, and a run that was not listened to has not passed
+    opened = sorted(set(prog for prog, _peak in ears.watch.heard().values()))
+    deaf = ears.watch.error or ("no reading was taken" if SOUND_CARD and not ears.watch.readings else "")
+    if deaf and SOUND_CARD:
+        print("FAIL nothing of this run was listened to: %s" % deaf)
+        bad += 1
+    else:
+        print("listened: %d readings of the sound card's meters; the checks' programs that opened the card: %s" % (
+            ears.watch.readings, ", ".join(opened) or "none"))
     print("%d of %d checks passed in %.0f s, %d at a time on %d cores%s" % (
         len(results) - bad, len(results), time.perf_counter() - t0, JOBS, os.cpu_count() or 0,
         "; quick: %d controls not run (the full run: no --quick)" % skipped if QUICK else ""))

@@ -14,6 +14,7 @@
  * ahead, so the card plays on while the memory is written (Tomi: the emulator's speech stutters, the add-on's
  * doesn't).  BLAZIE_EMU_AUDIO_LOG=file logs each wake of the sound thread (its renders, the queue, the gaps found);
  * BLAZIE_EMU_AUDIO_STALL=ms holds the thread up to that long before 5% of its blocks (a test of the queue).
+ * BLAZIE_EMU_TESTS=file is the tests' own: silence to the card and no message box, each written to that file (below).
  * Settings: blazie_emu.ini beside the program.  Settings > Serial port plugs the unit's serial port
  * into a COM port (serial_win.c), for WinDisk, PCDISK or a terminal on the other end.  Settings > Double-speed upgrade
  * ([unit] double_speed, off) lets the Braille Lite's own switch double its CPU (emu_set_double_speed).
@@ -128,6 +129,51 @@ static com_link *g_link;                   /* the COM port the unit's serial por
 static char g_com[16];                     /* its name ("COM10"), or "" */
 static HMENU g_serial_menu;
 static com_port_info g_ports[COM_MAX];     /* as the Serial port menu last listed them */
+
+/* ---- for the tests: nothing heard, nothing waiting for an answer -------------------------------------------------
+   BLAZIE_EMU_TESTS names a file (test_win_factory.py, test_win_unicode.py).  With it set the program plays silence
+   to the sound card in place of the unit's sound -- the unit runs as ever, paced by the card -- and shows no message
+   box: a box dings, and on the tests' desktop, which nobody sees, none could be answered.  Each box is written to the
+   file as a line, its answer, title and text between tabs, and answered at once: OK where that is all there is;
+   Yes where BLAZIE_EMU_TESTS_YES is found in its text; else No, or Cancel where there is one.
+   The tests' controls, BLAZIE_EMU_TESTS_BREAK: "sound", the unit's sound played after all, a step either way (88 dB
+   down: read by Windows' meter, heard by nobody); "box", a message nobody expects, at the start. */
+static const char *g_tests;                /* that file, or NULL: the program as people use it */
+static int g_tests_sound;                  /* the control: the unit's sound, one step either way */
+
+static int box(HWND owner, const char *text, const char *title, UINT flags)
+{
+    const char *yes = getenv("BLAZIE_EMU_TESTS_YES"), *said;
+    UINT type = flags & MB_TYPEMASK;
+    int answer;
+    FILE *f;
+    if (!g_tests)
+        return MessageBoxA(owner, text, title, flags);
+    if (type == MB_OK)
+        answer = IDOK, said = "OK";
+    else if (yes && *yes && strstr(text, yes))
+        answer = IDYES, said = "Yes";
+    else if (type == MB_YESNOCANCEL || type == MB_OKCANCEL)
+        answer = IDCANCEL, said = "Cancel";
+    else
+        answer = IDNO, said = "No";
+    if ((f = fopen(g_tests, "a")) != NULL) {
+        fprintf(f, "%s\t%s\t", said, title);
+        for (; *text; text++)
+            fputc(*text == '\n' || *text == '\r' || *text == '\t' ? ' ' : *text, f);
+        fputc('\n', f);
+        fclose(f);
+    }
+    return answer;
+}
+
+/* what goes to the sound card in place of a block the unit rendered, with BLAZIE_EMU_TESTS set */
+static void tests_block(short *block, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        block[i] = !g_tests_sound ? 0 : block[i] > 0 ? 1 : block[i] < 0 ? -1 : 0;
+}
 static int g_n_ports;
 static HWND g_brl;                         /* the braille display field (brl_win.h) */
 static int g_braille;                      /* Settings > Braille display: shown; off by default */
@@ -221,8 +267,8 @@ static void save_unit(void)
     ok = emu_save_whole(g_unit, path);    /* whole or not at all (#37) */
     LeaveCriticalSection(&g_lock);
     if (!ok)
-        MessageBoxA(g_wnd, "Could not save the unit's memory; what you wrote this time is lost.", "Blazie emulator",
-                    MB_OK | MB_ICONWARNING);
+        box(g_wnd, "Could not save the unit's memory; what you wrote this time is lost.", "Blazie emulator",
+            MB_OK | MB_ICONWARNING);
 }
 
 /* A saved Type 'n Speak that was never set up (tns_rescue.h: the 0.6 and 0.7 previews' first start missed the unit's
@@ -254,11 +300,11 @@ static int offer_setup(int kind, const char *fw, const char *st)
              "No: start it from the factory state: it asks its own setup questions, and its files are not kept.\n"
              "Cancel: start it as it is.\n\n"
              "Yes and No keep the old memory as %s.", g_units[kind].name, r.ram_files, lost, before);
-    answer = MessageBoxA(g_wnd, msg, "Type 'n Speak not set up", MB_YESNOCANCEL | MB_ICONWARNING);
+    answer = box(g_wnd, msg, "Type 'n Speak not set up", MB_YESNOCANCEL | MB_ICONWARNING);
     if (answer == IDNO) {
         if (!CopyFileA(st, before, FALSE)) {
-            MessageBoxA(g_wnd, "Could not keep the old memory; the unit starts as it is.", "Blazie emulator",
-                        MB_OK | MB_ICONERROR);
+            box(g_wnd, "Could not keep the old memory; the unit starts as it is.", "Blazie emulator",
+                MB_OK | MB_ICONERROR);
             return 1;
         }
         DeleteFileA(st);
@@ -269,12 +315,12 @@ static int offer_setup(int kind, const char *fw, const char *st)
     status("Setting up the Type 'n Speak (a few seconds)");
     if (!tns_rescue(fw, st, 1, &r, err, sizeof err)) {
         snprintf(msg, sizeof msg, "Could not set the unit up: %s\n\nIt starts as it is.", err);
-        MessageBoxA(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
         return 1;
     }
     snprintf(msg, sizeof msg, "The %s is set up: %d files kept%s. The old memory is in %s.\n\n%s", g_units[kind].name,
              r.carried, r.first_lost ? " (one had lost its first letter on the old unit)" : "", before, r.log);
-    MessageBoxA(g_wnd, msg, "Type 'n Speak set up", MB_OK | MB_ICONINFORMATION);
+    box(g_wnd, msg, "Type 'n Speak set up", MB_OK | MB_ICONINFORMATION);
     return 1;
 }
 
@@ -321,7 +367,7 @@ static int start_unit(int kind)
         CreateDirectoryA(g_save_dir, NULL);
         if (!emc_make_factory(&g_units[kind], st, NULL, NULL, err, sizeof err)) {
             snprintf(msg, sizeof msg, "Could not set up the %s for its first start.\n\n%s", g_units[kind].name, err);
-            MessageBoxA(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
+            box(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
             start_failed(kind);
             return 0;
         }
@@ -332,14 +378,14 @@ static int start_unit(int kind)
             state = NULL;                   /* a cold start */
     }
     if (!state && g_units[kind].kind == EMU_TYPE_N_SPEAK)
-        MessageBoxA(g_wnd, TNS_FIRST_START, g_units[kind].name, MB_OK | MB_ICONINFORMATION);
+        box(g_wnd, TNS_FIRST_START, g_units[kind].name, MB_OK | MB_ICONINFORMATION);
     status("Starting");
     u = emu_create(g_units[kind].kind, fw, state, g_rate, g_whine, err, sizeof err);
     if (!u) {
         char msg[700];
         snprintf(msg, sizeof msg, "Could not start the %s.\n\n%s\n\nFirmware looked for in:\n%s", g_units[kind].name,
                  err, g_fw_dir);
-        MessageBoxA(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
         start_failed(kind);
         return 0;
     }
@@ -418,14 +464,14 @@ static int open_saved(const char *st, bls_unit *u, blf_fs **fs)
     char err[300], msg[700];
     if (!bls_load(st, u, err, sizeof err)) {
         snprintf(msg, sizeof msg, "Could not read the unit's memory (%s): %s", st, err);
-        MessageBoxA(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
         return 0;
     }
     *fs = blf_open(u->model, u->ram, u->flash, u->flash_size, err, sizeof err);
     if (!*fs) {
         bls_free(u);
         snprintf(msg, sizeof msg, "Could not read the unit's files: %s", err);
-        MessageBoxA(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONERROR);
         return 0;
     }
     return 1;
@@ -476,13 +522,13 @@ static void export_files(void)
     img = blx_export_cp(fs, u.model, g_units[g_kind].codepage, &size, &r, err, sizeof err);
     if (!img || !write_bytes(path, img, size)) {
         snprintf(msg, sizeof msg, "Could not export the files: %s", img ? "the image could not be written" : err);
-        MessageBoxA(g_wnd, msg, "Export files", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Export files", MB_OK | MB_ICONERROR);
     } else {
         snprintf(summary, sizeof summary, "Exported %d files to %s.\n\nEach of the unit's folders is a folder in "
                  "the image; 7-Zip opens it. Text files keep the unit's line ends (a lone carriage return).",
                  r.exported, path);
         report_text(msg, sizeof msg, summary, &r);
-        MessageBoxA(g_wnd, msg, "Export files", MB_OK | MB_ICONINFORMATION);
+        box(g_wnd, msg, "Export files", MB_OK | MB_ICONINFORMATION);
     }
     free(img);
     blx_report_free(&r);
@@ -512,7 +558,7 @@ static int unit_off(const char *title, const char *doing, char *st, size_t cap)
                      "quiet).", doing);
         else
             snprintf(msg, sizeof msg, "Could not save the unit's memory; nothing was changed.");
-        MessageBoxA(g_wnd, msg, title, MB_OK | MB_ICONWARNING);
+        box(g_wnd, msg, title, MB_OK | MB_ICONWARNING);
         return 0;
     }
     emu_destroy(old);
@@ -538,7 +584,7 @@ static void import_files(void)
     v = img ? fat_read(img, size, err, sizeof err) : NULL;
     if (!v) {
         snprintf(msg, sizeof msg, "%s is not a disk image the emulator can read: %s", path, img ? err : "unreadable");
-        MessageBoxA(g_wnd, msg, "Import files", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Import files", MB_OK | MB_ICONERROR);
         free(img);
         return;
     }
@@ -565,7 +611,7 @@ static void import_files(void)
                 line = e ? e + 1 : line + len;
             }
             snprintf(ask + n, sizeof ask - n, "\n\nDelete them and import? No imports nothing.");
-            if (MessageBoxA(g_wnd, ask, "Import files", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+            if (box(g_wnd, ask, "Import files", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
                 ok = 0, cancelled = 1;
         }
         if (ok) {                           /* the unit as it was, kept beside it: undone by one file copy */
@@ -580,20 +626,20 @@ static void import_files(void)
     free(img);
     start_unit(g_kind);                     /* switched on again */
     if (cancelled)
-        MessageBoxA(g_wnd, "Nothing was imported. The unit's files are as they were.", "Import files",
-                    MB_OK | MB_ICONINFORMATION);
+        box(g_wnd, "Nothing was imported. The unit's files are as they were.", "Import files",
+            MB_OK | MB_ICONINFORMATION);
     else if (!ok) {
         snprintf(summary, sizeof summary, "Nothing was imported: %s\n\nThe unit was restarted with its files as "
                  "they were.", err);
         report_text(msg, sizeof msg, summary, &r);
-        MessageBoxA(g_wnd, msg, "Import files", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Import files", MB_OK | MB_ICONERROR);
     } else {
         snprintf(summary, sizeof summary, "Imported from %s: %d added, %d rewritten, %d moved, %d deleted, %d "
                  "unchanged, %d kept, %d skipped%s. The unit was restarted. (The unit as it was before is kept in "
                  "%s.before-import.)", path, r.added, r.replaced, r.moved, r.deleted, r.unchanged, r.kept, r.skipped,
                  r.folders_added ? ", new folders made" : "", st);
         report_text(msg, sizeof msg, summary, &r);
-        MessageBoxA(g_wnd, msg, "Import files", MB_OK | (r.skipped || r.kept ? MB_ICONWARNING : MB_ICONINFORMATION));
+        box(g_wnd, msg, "Import files", MB_OK | (r.skipped || r.kept ? MB_ICONWARNING : MB_ICONINFORMATION));
     }
     blx_report_free(&r);
 }
@@ -684,7 +730,7 @@ static void add_programs(void)
         names[i] = name8[i];
         if (!data[i]) {
             snprintf(msg, sizeof msg, "Could not read %s. Nothing was loaded.", name8[i]);
-            MessageBoxA(g_wnd, msg, "Load into flash", MB_OK | MB_ICONERROR);
+            box(g_wnd, msg, "Load into flash", MB_OK | MB_ICONERROR);
             goto done;
         }
     }
@@ -705,7 +751,7 @@ static void add_programs(void)
                 line = e ? e + 1 : line + len;
             }
             snprintf(ask + k, sizeof ask - k, "\n\nReplace them (each rewritten where it is)? No loads nothing.");
-            if (MessageBoxA(g_wnd, ask, "Load into flash", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
+            if (box(g_wnd, ask, "Load into flash", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
                 blx_report_free(&r);
                 blx_report_init(&r);
                 got = blx_add_cp(fs, g_units[g_kind].codepage, n, names, data, sizes, times, dates, 1, &r, err,
@@ -725,13 +771,13 @@ static void add_programs(void)
     }
     start_unit(g_kind);                     /* switched on again */
     if (cancelled)
-        MessageBoxA(g_wnd, "Nothing was loaded. The unit's files are as they were.", "Load into flash",
-                    MB_OK | MB_ICONINFORMATION);
+        box(g_wnd, "Nothing was loaded. The unit's files are as they were.", "Load into flash",
+            MB_OK | MB_ICONINFORMATION);
     else if (!ok) {
         snprintf(summary, sizeof summary, "Nothing was loaded: %s\n\nThe unit was restarted with its files as they "
                  "were.", err);
         report_text(msg, sizeof msg, summary, &r);
-        MessageBoxA(g_wnd, msg, "Load into flash", MB_OK | MB_ICONERROR);
+        box(g_wnd, msg, "Load into flash", MB_OK | MB_ICONERROR);
     } else {
         int tns = g_units[g_kind].kind == EMU_TYPE_N_SPEAK;
         snprintf(summary, sizeof summary, "Loaded %d file%s into flash: %d added, %d replaced. The unit was "
@@ -740,7 +786,7 @@ static void add_programs(void)
                  r.replaced, tns ? "F9 x" : "o-chord x", tns ? "Enter" : "e-chord", tns ? "F1 o" : "o-chord f o",
                  tns ? "Enter" : "e-chord", st);
         report_text(msg, sizeof msg, summary, &r);
-        MessageBoxA(g_wnd, msg, "Load into flash", MB_OK | MB_ICONINFORMATION);
+        box(g_wnd, msg, "Load into flash", MB_OK | MB_ICONINFORMATION);
     }
     blx_report_free(&r);
 done:
@@ -842,6 +888,8 @@ static DWORD WINAPI audio_thread(LPVOID arg)
                 memset(g_buf[i], 0, sizeof g_buf[i]);
             com_kick(g_link);               /* the unit ran: its serial bytes may be waiting, both ways */
             LeaveCriticalSection(&g_lock);
+            if (g_tests)
+                tests_block(g_buf[i], n);   /* (the tests: nothing of it heard) */
             if (now_ms() - r0 > worst)
                 worst = now_ms() - r0;
             if (stall > 0 && rand() % 20 == 0)
@@ -936,7 +984,7 @@ static void set_rate(int r)
     InterlockedExchange(&g_quit, 0);
     start_unit(g_kind);
     if (!open_audio())
-        MessageBoxA(g_wnd, "Could not open the sound card at that rate.", "Blazie emulator", MB_OK | MB_ICONERROR);
+        box(g_wnd, "Could not open the sound card at that rate.", "Blazie emulator", MB_OK | MB_ICONERROR);
     check_rate();
     snprintf(v, sizeof v, "%d", r);
     WritePrivateProfileStringA("sound", "rate", v, g_ini);
@@ -1011,7 +1059,7 @@ static int set_serial(const char *name, int at_start)
             LeaveCriticalSection(&g_lock);
             snprintf(msg, sizeof msg, "Could not open %s. %s\n\nThe unit's serial port is not connected.%s", name,
                      err, at_start ? " Settings, Serial port chooses another port." : "");
-            MessageBoxA(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONWARNING);
+            box(g_wnd, msg, "Blazie emulator", MB_OK | MB_ICONWARNING);
         } else {
             snprintf(g_com, sizeof g_com, "%s", name);
             EnterCriticalSection(&g_lock);
@@ -1304,7 +1352,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             emu_unit *old;
             snprintf(q, sizeof q, "Put the %s back as it left the factory? Its files and settings are erased, and "
                      "a firmware update it was given.", g_units[g_kind].name);   /* which unit: #38 */
-            if (MessageBoxA(w, q, "Blazie emulator", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+            if (box(w, q, "Blazie emulator", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
                 return 0;
             EnterCriticalSection(&g_lock);
             old = g_unit;
@@ -1349,12 +1397,12 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             CheckMenuItem(GetMenu(w), ID_DOUBLE, MF_BYCOMMAND | (g_double ? MF_CHECKED : MF_UNCHECKED));
             WritePrivateProfileStringA("unit", "double_speed", g_double ? "1" : "0", g_ini);
             if (g_double)
-                MessageBoxA(w, "The double-speed upgrade is installed. To use it, switch it on in the unit: the "
-                            "status menu, then + (dots 3-4-6), answered y.\n\n"
-                            "As on a real unit, programs that play sounds can misbehave with it on: their tones can "
-                            "come out as a low rumble, and a game can stop the unit. Blazie's advice was to switch "
-                            "double speed off for them. Firmware > Restart the unit starts a stopped unit again.",
-                            "Double speed", MB_OK | MB_ICONINFORMATION);
+                box(w, "The double-speed upgrade is installed. To use it, switch it on in the unit: the "
+                    "status menu, then + (dots 3-4-6), answered y.\n\n"
+                    "As on a real unit, programs that play sounds can misbehave with it on: their tones can "
+                    "come out as a low rumble, and a game can stop the unit. Blazie's advice was to switch "
+                    "double speed off for them. Firmware > Restart the unit starts a stopped unit again.",
+                    "Double speed", MB_OK | MB_ICONINFORMATION);
             return 0;
         case ID_RESTART:
             tns_release_all();
@@ -1369,17 +1417,17 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case ID_BRAILLE:
             if (!g_braille)
-                MessageBoxA(w, "The unit's braille display is shown in a field in this window, which your screen "
-                            "reader shows on your braille display. The field keeps the keyboard: the unit's keys "
-                            "work as before.\n\n"
-                            "Your braille display's own keys stay your screen reader's, so they cannot press the "
-                            "unit's advance bars, and the display does not advance by itself at the end of the "
-                            "field. Advance from your PC keyboard instead:\n\n"
-                            "Period = the advance bar\nComma = the back bar\n"
-                            "(and ; and A, the Braille Lite's own; Alt+Shift+Right and Left Arrow too, where your "
-                            "screen reader does not take them for its table navigation, as JAWS does)\n\n"
-                            "Please turn off any braille translation done by your screen reader: it can interfere "
-                            "with the unit's braille cells.", "Braille display", MB_OK | MB_ICONINFORMATION);
+                box(w, "The unit's braille display is shown in a field in this window, which your screen "
+                    "reader shows on your braille display. The field keeps the keyboard: the unit's keys "
+                    "work as before.\n\n"
+                    "Your braille display's own keys stay your screen reader's, so they cannot press the "
+                    "unit's advance bars, and the display does not advance by itself at the end of the "
+                    "field. Advance from your PC keyboard instead:\n\n"
+                    "Period = the advance bar\nComma = the back bar\n"
+                    "(and ; and A, the Braille Lite's own; Alt+Shift+Right and Left Arrow too, where your "
+                    "screen reader does not take them for its table navigation, as JAWS does)\n\n"
+                    "Please turn off any braille translation done by your screen reader: it can interfere "
+                    "with the unit's braille cells.", "Braille display", MB_OK | MB_ICONINFORMATION);
             set_braille(!g_braille);
             return 0;
         default:
@@ -1401,33 +1449,33 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         case ID_KEYS:
-            MessageBoxA(w, "Braille Lite, while this window is in front:\n\n"
-                        "F D S = dots 1 2 3\nJ K L = dots 4 5 6\nSpace bar = space\n"
-                        "Period or ; = advance bar, comma or A = back bar\n"
-                        "Alt+Shift+Right, Left Arrow = the advance bar, the back bar (with NVDA)\n"
-                        "These can be changed in blazie_emu.ini, section [keys] (advance, back).\n"
-                        "Alt+Shift+B = the braille display in the window, on or off\n"
-                        "The Braille 'n Speak 2000 takes the same keys; it has no advance bar.\n\n"
-                        "Press the keys of a chord together; it goes to the unit when you let go of them.\n"
-                        "Keys held while the unit starts are read as it starts: p-chord, l restarts it; "
-                        "hold i-chord at once for the cold reset.\n"
-                        "One-handed mode: Firmware > Restart in one-handed mode (dot 6 held as it starts); "
-                        "Restart in two-handed mode (dot 3) leaves it. The unit keeps it until then.\n"
-                        "If the unit stops answering, Firmware > Restart the unit starts it again, its files kept.\n"
-                        "The keys can be changed in blazie_emu.ini, section [keys].\n"
-                        "Alt opens this program's menu; Alt+F4 closes it.\n\n"
-                        "Type 'n Speak: the whole keyboard is the unit's, Alt and the function keys included.\n"
-                        "Alt+Shift+F (or F11) opens this program's menu (Firmware > Exit closes it).\n\n"
-                        TNS_FIRST_START, "Keys", MB_OK);
+            box(w, "Braille Lite, while this window is in front:\n\n"
+                "F D S = dots 1 2 3\nJ K L = dots 4 5 6\nSpace bar = space\n"
+                "Period or ; = advance bar, comma or A = back bar\n"
+                "Alt+Shift+Right, Left Arrow = the advance bar, the back bar (with NVDA)\n"
+                "These can be changed in blazie_emu.ini, section [keys] (advance, back).\n"
+                "Alt+Shift+B = the braille display in the window, on or off\n"
+                "The Braille 'n Speak 2000 takes the same keys; it has no advance bar.\n\n"
+                "Press the keys of a chord together; it goes to the unit when you let go of them.\n"
+                "Keys held while the unit starts are read as it starts: p-chord, l restarts it; "
+                "hold i-chord at once for the cold reset.\n"
+                "One-handed mode: Firmware > Restart in one-handed mode (dot 6 held as it starts); "
+                "Restart in two-handed mode (dot 3) leaves it. The unit keeps it until then.\n"
+                "If the unit stops answering, Firmware > Restart the unit starts it again, its files kept.\n"
+                "The keys can be changed in blazie_emu.ini, section [keys].\n"
+                "Alt opens this program's menu; Alt+F4 closes it.\n\n"
+                "Type 'n Speak: the whole keyboard is the unit's, Alt and the function keys included.\n"
+                "Alt+Shift+F (or F11) opens this program's menu (Firmware > Exit closes it).\n\n"
+                TNS_FIRST_START, "Keys", MB_OK);
             return 0;
         case ID_ABOUT:
-            MessageBoxA(w, "Blazie emulator, part of ssi263-speech.\n\n"
-                        "It runs Blazie Engineering's own firmware on an emulated board with an emulated SSI-263 "
-                        "speech chip. The firmware is shared with permission. This program is not a product of "
-                        "Blazie Engineering.\n\n"
-                        "Licence: MIT (see LICENSE beside the program), with Casso's MIT notice, which the chip "
-                        "model draws on. The Z180 core is MAME's and keeps its BSD-3-Clause licence. Both "
-                        "notices are in the licenses folder.", "About", MB_OK);
+            box(w, "Blazie emulator, part of ssi263-speech.\n\n"
+                "It runs Blazie Engineering's own firmware on an emulated board with an emulated SSI-263 "
+                "speech chip. The firmware is shared with permission. This program is not a product of "
+                "Blazie Engineering.\n\n"
+                "Licence: MIT (see LICENSE beside the program), with Casso's MIT notice, which the chip "
+                "model draws on. The Z180 core is MAME's and keeps its BSD-3-Clause licence. Both "
+                "notices are in the licenses folder.", "About", MB_OK);
             return 0;
         }
         break;
@@ -1449,8 +1497,8 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             save_unit();
         return 0;
     case WM_SAVE_FAILED:
-        MessageBoxA(g_wnd, "Could not save the unit's memory; what you wrote this time is lost.", "Blazie emulator",
-                    MB_OK | MB_ICONWARNING);
+        box(g_wnd, "Could not save the unit's memory; what you wrote this time is lost.", "Blazie emulator",
+            MB_OK | MB_ICONWARNING);
         return 0;
     case WM_QUERYENDSESSION:
         save_unit();                        /* Windows logging off or shutting down */
@@ -1499,6 +1547,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     MSG m;
     char *slash, v[32];
     (void)prev; (void)cmd;
+    {
+        const char *tests = getenv("BLAZIE_EMU_TESTS"), *brk = getenv("BLAZIE_EMU_TESTS_BREAK");
+        g_tests = tests && *tests ? tests : NULL;
+        g_tests_sound = g_tests && brk && !strcmp(brk, "sound");
+    }
     GetModuleFileNameA(NULL, g_dir, sizeof g_dir);
     if ((slash = strrchr(g_dir, '\\')) != NULL)
         *slash = 0;
@@ -1560,7 +1613,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         check_rate();
     }
     if (!open_audio())
-        MessageBoxA(g_wnd, "Could not open the sound card.", "Blazie emulator", MB_OK | MB_ICONERROR);
+        box(g_wnd, "Could not open the sound card.", "Blazie emulator", MB_OK | MB_ICONERROR);
+    if (g_tests && getenv("BLAZIE_EMU_TESTS_BREAK") && !strcmp(getenv("BLAZIE_EMU_TESTS_BREAK"), "box"))
+        box(g_wnd, "A message nobody expects (the tests' control).", "Blazie emulator", MB_OK | MB_ICONWARNING);
     GetPrivateProfileStringA("unit", "kind", "english", v, sizeof v, g_ini);
     {
         start_unit(emc_find(g_units, g_n_units, v));

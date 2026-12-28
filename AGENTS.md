@@ -53,6 +53,16 @@ no control: the everyday run. Run the full suite when you add or change a test o
 before every release. A check that times something in wall-clock milliseconds is registered `alone=True` and runs
 after the others, one at a time. Long runs go in the background, never in the foreground of a session.
 
+**Neither seen nor heard.** The suites run beside a person at work, who may be using a screen reader: a window that
+comes in front takes their keyboard and is read out to them, and a ding or a unit's greeting is heard over their
+speech. So no Windows check shows a window on their desktop or plays through the sound card. `run_tests.py` runs on a
+desktop of its own (`tools/hidden_desktop.py`), listens to every program its checks start (`tools/sound_watch.py`),
+and fails a check that was heard; `run_tests_quiet.py` holds it to that. A hidden desktop does nothing about sound,
+and a message box dings wherever it is, so a program a test drives gets a switch for its tests that plays silence
+and writes its messages down instead of showing them (`main_win.c`'s `BLAZIE_EMU_TESTS`). A message nobody expected
+fails the test. The must-fail control of "nothing is heard" plays one step either way, 88 dB down: Windows' meter
+reads it and nobody hears it. Never send keys to the real keyboard: a test posts messages to its own window.
+
 **The human ear is the final gate.** Numbers can be right and the voice still wrong. No change to how anything
 sounds is done until a person has listened to it on the real add-on or app and agreed. When a measurement and the ear
 disagree, the ear has won every time so far; go back and find what the measurement missed.

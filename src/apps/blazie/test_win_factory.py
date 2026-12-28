@@ -6,16 +6,26 @@ start), and Back to the factory state, the natural remedy, erased THAT unit's me
 it, and left the failed one as it was.  Its question named no unit, and the title stayed "Starting".
 
 The real program, a private copy in a scratch folder (its own blazie_emu.ini beside it, its own APPDATA: nothing of
-yours is read or written), driven by window messages only -- no keystrokes:
+yours is read or written), driven by window messages only -- no keystrokes -- and neither seen nor heard: on a
+desktop of the tests' own (tools/hidden_desktop.py), silence to the sound card, and its message boxes written to a
+file and answered there instead of shown (main_win.c's BLAZIE_EMU_TESTS: a box dings, and nobody could answer one):
   failed      chosen at start: the Spanish unit, its memory damaged; the English one's saved memory good.  It does not
               start (its message is answered OK), and the title no longer says "Starting"
   question    Back to the factory state names the unit it will put back: the Spanish one
   kept        answered Yes: the English unit's memory is as it was, byte for byte
   reset       the Spanish unit now runs from its factory state, and is the one the settings name
+  messages    the program said those two things and nothing else: a message nobody expected is a failure, not a
+              line to read past
+  unheard     the unit ran and spoke, and the program played nothing: the card open, Windows' meter for it at 0
+              throughout (tools/sound_watch.py)
 
     python test_win_factory.py <blazie_emu.exe> <firmware folder: BL2ENG.BNS, bl2_2003_warm.state, BL2SPA.BNS,
                                 bl2spa_fresh.state>                      exit 1 on any failure; Windows only
-    EMU_FACTORY_BREAK=1   the app keeps the unit before as its own after a failed start   -- must fail: kept, reset
+    EMU_FACTORY_BREAK=1   the app keeps the unit before as its own after a failed start   -- must fail: question,
+                                                                                             kept, reset
+    BLAZIE_EMU_TESTS_BREAK=box     the program has one more thing to say, at its start    -- must fail: messages
+    BLAZIE_EMU_TESTS_BREAK=sound   the unit's sound goes to the card after all, one step either way (88 dB down:
+                                   the meter reads it, nobody hears it)                   -- must fail: unheard
 """
 import ctypes
 import ctypes.wintypes as wt
@@ -26,9 +36,12 @@ import sys
 import tempfile
 import time
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+import hidden_desktop  # noqa: E402
+from sound_watch import Watch  # noqa: E402
+
 ID_FACTORY = 108                      # main_win.c: ID_EN = 100 ... ID_IT, ID_FACTORY
-WM_COMMAND, WM_CLOSE, BM_CLICK = 0x0111, 0x0010, 0x00F5
-IDOK, IDCANCEL, IDYES, IDNO = 1, 2, 6, 7   # (an MB_OK box's one button is IDCANCEL's, so Esc closes it)
+WM_COMMAND, WM_CLOSE = 0x0111, 0x0010
 u32 = ctypes.windll.user32
 EnumProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 bad = 0
@@ -66,48 +79,6 @@ def class_of(h):
     return b.value
 
 
-def dialog(pid, timeout=20.0):
-    """the process's message box (#32770) and its message, or (None, "")"""
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        for h in windows_of(pid):
-            if class_of(h) == "#32770":
-                msg = u32.GetDlgItem(h, 0xFFFF)          # a message box's text
-                return h, text(msg) if msg else ""
-        time.sleep(0.1)
-    return None, ""
-
-
-def answer(pid, says, button, timeout=20.0):
-    """the message box whose text has `says`: its text, after `button` was clicked and it has closed; every other
-    message seen meanwhile is answered and listed in `others`"""
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        box, msg = dialog(pid, timeout=0.5)
-        if box is None or box in answered:
-            time.sleep(0.05)
-            continue
-        answered.add(box)
-        mine = says in msg
-        want = button if mine else IDCANCEL
-        b = u32.GetDlgItem(box, want) or u32.GetDlgItem(box, IDCANCEL if want == IDOK else IDNO)
-        if not b:
-            print("      a message box with no button to answer: %r" % msg[:80])
-            return None
-        u32.SendMessageW(b, BM_CLICK, 0, 0)
-        t1 = time.monotonic()
-        while u32.IsWindow(box) and time.monotonic() - t1 < 5.0:
-            time.sleep(0.05)
-        if mine:
-            return msg
-        others.append((box, msg))
-    return None
-
-
-others = []
-answered = set()                      # boxes clicked: one seen again before it closed is not another
-
-
 def main_window(pid, timeout=20.0):
     t0 = time.monotonic()
     while time.monotonic() - t0 < timeout:
@@ -118,7 +89,45 @@ def main_window(pid, timeout=20.0):
     return None
 
 
+class Messages:
+    """What the program had to say: the file it writes its message boxes to in place of showing them
+    (BLAZIE_EMU_TESTS), each a line of its answer, its title and its text."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def all(self):
+        try:
+            with open(self.path, encoding="mbcs", errors="replace") as f:
+                return [tuple((ln.rstrip("\n").split("\t") + ["", ""])[:3]) for ln in f if ln.strip()]
+        except OSError:
+            return []
+
+    def wait(self, says, timeout=20.0):
+        """the text of the message that has `says`, or None when none came in time"""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            for _answer, _title, said in self.all():
+                if says in said:
+                    return said
+            time.sleep(0.05)
+        return None
+
+    def others(self, *expected):
+        """every message with none of `expected` in it, as "answer: text" """
+        return ["%s: %s" % (a, said) for a, _t, said in self.all() if not any(e in said for e in expected)]
+
+
+def start(exe, messages, env, yes=""):
+    """the program started for a test: its messages to that file, its sound silence"""
+    env = dict(env, BLAZIE_EMU_TESTS=messages.path, BLAZIE_EMU_TESTS_YES=yes)
+    return subprocess.Popen([exe], env=env)
+
+
 def main():
+    code = hidden_desktop.quiet_start()
+    if code is not None:
+        return code
     exe, fw = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     tmp = tempfile.mkdtemp(prefix="emu_fr_test_")
     proc = None
@@ -134,9 +143,12 @@ def main():
         english = open(os.path.join(saves, "english.state"), "rb").read()
         with open(os.path.join(saves, "spanish.state"), "wb") as f:
             f.write(b"\x55" * 100)                           # damaged: no state is 100 bytes
-        env = dict(os.environ, APPDATA=os.path.join(tmp, "appdata"))
-        proc = subprocess.Popen([os.path.join(app, "blazie_emu.exe")], env=env)
-        msg = answer(proc.pid, "Could not start the Braille Lite 2000 (Spanish)", IDOK)
+        said = Messages(os.path.join(tmp, "messages.txt"))
+        failed_says, question_says = "Could not start the Braille Lite 2000 (Spanish)", "as it left the factory"
+        proc = start(os.path.join(app, "blazie_emu.exe"), said, dict(os.environ, APPDATA=os.path.join(tmp, "appdata")),
+                     yes=question_says)
+        ears = Watch(who=lambda: {proc.pid: "the program"}).start()
+        msg = said.wait(failed_says)
         w = main_window(proc.pid)
         time.sleep(1.0)
         title = text(w) if w else ""
@@ -144,14 +156,12 @@ def main():
               "the damaged Spanish unit: %s; the title then %r" % ("its message shown" if msg else "NO such message",
                                                                    title))
         u32.PostMessageW(w, WM_COMMAND, ID_FACTORY, 0)
-        msg = answer(proc.pid, "as it left the factory", IDYES)
+        msg = said.wait(question_says)
         check("question", msg is not None and "Spanish" in msg, "Back to the factory state asks: %r" % (msg or "")[:140])
-        time.sleep(4.0)                                      # the factory state started
-        answer(proc.pid, "\x00(none expected)", IDOK, timeout=1.0)
-        if others:
-            print("      other messages: %s" % " | ".join(repr(m[:100]) for _b, m in others))
+        time.sleep(4.0)                                      # the factory state started, its greeting said
         u32.PostMessageW(w, WM_CLOSE, 0, 0)
         proc.wait(timeout=20)
+        heard = ears.stop()
         proc = None
         path = os.path.join(saves, "english.state")
         kept = os.path.isfile(path) and open(path, "rb").read() == english
@@ -162,7 +172,14 @@ def main():
         spanish_ok = os.path.isfile(sp) and os.path.getsize(sp) > 100000
         check("reset", spanish_ok and "kind=spanish" in ini, "the Spanish unit's memory after: %s; the settings name %s" % (
             "%d bytes" % os.path.getsize(sp) if os.path.isfile(sp) else "none",
-            [l for l in ini.splitlines() if l.startswith("kind=")]))
+            [ln for ln in ini.splitlines() if ln.startswith("kind=")]))
+        others = said.others(failed_says, question_says)
+        check("messages", not others, "besides those two the program said %s" % (
+            "nothing" if not others else "%d more: %s" % (len(others), " | ".join(repr(o[:100]) for o in others))))
+        loudest = max([peak for _name, peak in heard.values()] or [0.0])
+        check("unheard", bool(heard) and loudest == 0, "the program through the sound card: %s" % (
+            "NEVER OPENED it (%s)" % (ears.error or "%d readings" % ears.readings) if not heard else
+            "open, loudest %.5f of 1 in %d readings%s" % (loudest, ears.readings, "" if not loudest else ": HEARD")))
     finally:
         if proc is not None:
             proc.kill()
