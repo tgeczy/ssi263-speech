@@ -311,6 +311,7 @@ shipped in the APK. The Setup page's "Licenses and source" shows them all and po
     SSI263_ANDROID_TEST_BREAK=1 python src/platforms/android/test/test_android_native.py   # control: must FAIL
     SSI263_ANDROID_TEST_BREAK=accent-pitch|accent-glide|accent-reuse|accent-step ...      # the Accents': must FAIL
     SSI263_ANDROID_TEST_BREAK=speakout-pitch|speakout-settings|run-ahead|import-hash ...  # the 0.7.5 ones: must FAIL
+    SSI263_ANDROID_TEST_BREAK=line-lift|lift-fresh ...                                     # the line-start lift's: must FAIL
     SSI263_ANDROID_TEST_BREAK=mockingboard-pitch|mockingboard-numbers|import-dsk ...      # the Mockingboards': must FAIL
     SSI263_ANDROID_TEST_BREAK=mockingboard-import-ignored|mockingboard-builtin-ignored|mockingboard-variant ...
     SSI263_ANDROID_TEST_BREAK=smartalk-pitch|smartalk-numbers|import-st ...              # the SmarTalk's: must FAIL
@@ -331,6 +332,8 @@ shipped in the APK. The Setup page's "Licenses and source" shows them all and po
     python src/platforms/android/test/test_hooks_rebuild.py --control      # control (--ez hooksbreak): must FAIL
     python src/platforms/android/test/test_preview_leave.py                # on the phone: Speak stops when the screen is left (P54)
     python src/platforms/android/test/test_preview_leave.py --control      # control (--ez previewbreak): must FAIL
+    python src/platforms/android/test/test_device_lift.py                  # on the phone: a word moved to is lifted, at any pace
+    python src/platforms/android/test/test_device_lift.py --control        # control (--ez liftbreak): must FAIL
                                   [--voice accent|braillelite|speakout|accentmini|mockingboard|both|all]
     python src/platforms/android/test/test_import_native.py               # the import's native part, and the states
     SSI263_IMPORT_TEST_BREAK=1 python src/platforms/android/test/test_import_native.py     # control: must FAIL
@@ -342,6 +345,7 @@ shipped in the APK. The Setup page's "Licenses and source" shows them all and po
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=speakout              # control: the Speak-Out cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=mockingboard          # control: the Mockingboard cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=release               # control: the release voices' cases must FAIL
+    ./gradlew testDebugUnitTest -Pssi263ImportBreak=fresh                 # control: the fresh requests' cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=units                 # control: the unit screen's releases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=soundingboard         # control: the Sounding Board's cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=smartalk              # control: the SmarTalk's cases must FAIL
@@ -446,7 +450,7 @@ defaults:
 
 | Voice | Settings (Voice settings page) |
 |---|---|
-| Braille Lite, Braille 'n Speak | tone 0-26 (7); short pauses (on); read numbers as words (on: the driver's custom number processing, English and Spain's Spanish; the German, Italian and Slovak units read their own); run the unit ahead (**experimental**, off; needs short pauses; English and Spanish), as in NVDA, SAPI and Linux; lift line starts (off; heard on the English unit); idle sound off/hiss/whine; voice inflection (on) |
+| Braille Lite, Braille 'n Speak | tone 0-26 (7); short pauses (on); read numbers as words (on: the driver's custom number processing, English and Spain's Spanish; the German, Italian and Slovak units read their own); run the unit ahead (**experimental**, off; needs short pauses; English and Spanish), as in NVDA, SAPI and Linux; lift line starts (off; heard on the English unit: every text the listener moves to is lifted, and only one the system had queued behind another is not -- Android tells an engine of a stop only while it is still rendering, so the service goes by when a request comes: `RequestOrder.kt`, `test_device_lift.py`); idle sound off/hiss/whine; voice inflection (on) |
 | Speak-Out | tone A-Z (I, the box's own); join phrases (on); shorten pauses between sentences (on) |
 | Accents | voice inflection (on: full intonation; off: monotone) |
 

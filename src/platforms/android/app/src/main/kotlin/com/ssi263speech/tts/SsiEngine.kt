@@ -175,6 +175,9 @@ object SsiEngine {
     /** Inside withEngine, after a stop or an abandoned utterance. */
     fun cancel() = SsiNative.nativeCancel()
 
+    /** Inside withEngine, before [start]: the utterance to come was not queued behind the last one. */
+    fun fresh() = SsiNative.nativeFresh()
+
     /** Any thread: end `by`'s utterance, if it is the one the engine is speaking; another's goes on. */
     fun stop(by: Any) { if (opened) owners.stop(by) }
 

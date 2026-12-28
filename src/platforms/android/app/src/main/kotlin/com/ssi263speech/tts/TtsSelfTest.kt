@@ -10,6 +10,12 @@
 // Stop: the text spoken aloud, a stop after that many milliseconds, then "Next message." -- the service logs how
 // long after the stop its synthesis thread was free (logcat -s SsiTts).
 //   adb shell am start -n com.ssi263speech.tts/.SettingsActivity --ez ttstest true --ei stop 1500 [--es text "..."]
+//
+// Lift: "clock" then "camera" to a file (lift.wav), never aloud, as a screen reader sends the names of a home
+// screen's icons -- "camera" that many milliseconds after "clock" was done, as when the listener moves on; or, with
+// -1, queued behind it.  The service logs each request as fresh or queued and how long it came after the last
+// returned; test_device_lift.py compares the files of three such starts.
+//   adb shell am start -n com.ssi263speech.tts/.SettingsActivity --ez ttstest true --ei lift 250
 package com.ssi263speech.tts
 
 import android.content.Context
@@ -22,7 +28,8 @@ import android.util.Log
 import java.io.File
 
 class TtsSelfTest(private val ctx: Context, private val text: String, private val rate: Float,
-                  private val pitch: Float, private val aloud: Boolean, private val stopAfterMs: Int = 0) {
+                  private val pitch: Float, private val aloud: Boolean, private val stopAfterMs: Int = 0,
+                  private val liftGapMs: Int = 0) {
     private var tts: TextToSpeech? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -37,6 +44,9 @@ class TtsSelfTest(private val ctx: Context, private val text: String, private va
                 override fun onDone(id: String?) {
                     Log.i(TAG, "done: $id")
                     when {
+                        // "camera" is queued behind "clock" already (-1), or sent once the listener has moved on
+                        id == "lift-clock" && liftGapMs < 0 -> {}
+                        id == "lift-clock" -> main.postDelayed({ toFile(t, "camera", "lift") }, liftGapMs.toLong())
                         id == "file" && aloud -> t.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), "aloud")
                         id == "long" -> {}                   // the stop's utterance: "next" follows the stop
                         else -> shutdownSoon()
@@ -47,6 +57,11 @@ class TtsSelfTest(private val ctx: Context, private val text: String, private va
                     Log.e(TAG, "error: $id"); shutdownSoon()
                 }
             })
+            if (liftGapMs != 0) {
+                toFile(t, "clock", "lift-clock")
+                if (liftGapMs < 0) toFile(t, "camera", "lift")
+                return@TextToSpeech
+            }
             if (stopAfterMs > 0) {
                 t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "long")
                 main.postDelayed({
@@ -60,6 +75,11 @@ class TtsSelfTest(private val ctx: Context, private val text: String, private va
             val rc = t.synthesizeToFile(text, Bundle(), out, "file")
             Log.i(TAG, "synthesizeToFile rate=$rate pitch=$pitch -> $rc ($out)")
         }, ctx.packageName)
+    }
+
+    /** One text to files/<id>.wav, queued behind whatever this client has asked for. */
+    private fun toFile(t: TextToSpeech, said: String, id: String) {
+        t.synthesizeToFile(said, Bundle(), File(ctx.filesDir, "$id.wav"), id)
     }
 
     private fun shutdownSoon() {

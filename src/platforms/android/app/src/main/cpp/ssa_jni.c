@@ -236,6 +236,12 @@ JNIEXPORT void JNICALL FN(nativeCancel)(JNIEnv *env, jclass cls)
     if (g_engine) ssa_cancel(g_engine);
 }
 
+JNIEXPORT void JNICALL FN(nativeFresh)(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    if (g_engine) ssa_fresh(g_engine);
+}
+
 /* The engine let go, so the next nativeOpen reads the unit's files afresh (after an import or a removal). */
 JNIEXPORT void JNICALL FN(nativeClose)(JNIEnv *env, jclass cls)
 {

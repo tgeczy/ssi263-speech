@@ -87,6 +87,8 @@ ssa_map.c and ssa_import.c, on the same chip, boards, hosts and voices), every c
                              mockingboard-builtin-ignored  8: the built-in copies ignored (import only)
                              mockingboard-variant          9: either file taken for either voice
                              line-lift            ssa_voice_break 10: the Braille Lite's line-start lift dropped
+                             lift-fresh           ssa_voice_break 23: a line not queued behind the last never said
+                                                  so to the unit (lifted only after a cancel or a pause, as before)
                              import-hash          ssa_import_break: any well-formed Intel HEX taken as the Speak-Out,
                                                   any file of a Mockingboard file's size as that one
                              import-dsk           ssa_import_break 2: a disk image never tried (the .dsk cases fail)
@@ -1389,7 +1391,24 @@ def lift_heard(label, got):
     ok = got.get("lift-on") is not None and got.get("lift-on") != got.get("lift-off")
     print("%-5s %-8s lift-on differs from lift-off (the line-start lift reached bl_voice)" % ("ok" if ok else "FAIL",
                                                                                              label))
-    return not ok
+    bad = not ok
+    # a word moved to, with no stop told (Android tells of none once an utterance is rendered): lifted when the
+    # service says it was not queued behind the last (ssa_fresh) -- as one that comes after a long pause, and not as
+    # one with the setting off; one that was queued is as with the setting off
+    # ... and the same with the unit run ahead, where a lift asked for was spent on the unit's last writes for the
+    # text before (bl_host.c's lift_next): neither the pause nor ssa_fresh lifted anything
+    for pre, how in (("lift-", ""), ("lift-ra-", ", run ahead")):
+        fresh, queued, flat, pause = (got.get(pre + k) for k in ("fresh", "queued", "flat", "pause"))
+        ok = None not in (fresh, flat, pause) and pause != flat and fresh == pause
+        print("%-5s %-8s a line not queued behind the last is lifted%s (%sfresh %s %spause, the pause %s)" % (
+            "ok" if ok else "FAIL", label, how, pre, "as" if fresh == pause else "NOT as", pre,
+            "lifted" if pause != flat else "NOT lifted either"))
+        bad += not ok
+        ok = queued is not None and queued == flat
+        print("%-5s %-8s a line queued behind the last is not%s (%squeued %s %sflat)" % (
+            "ok" if ok else "FAIL", label, how, pre, "as" if queued == flat else "NOT as", pre))
+        bad += not ok
+    return bad
 
 
 def blazie_import_cases(exe, data, firmware):

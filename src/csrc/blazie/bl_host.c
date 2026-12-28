@@ -99,8 +99,16 @@ struct bl_host {
        marker a few slots on.  A marker shows in the chip writes as a second R1 write before the next R0 (its own,
        then the usual one).  Armed, the line's first marker is made the raise and the second ends it, as the
        emulated unit does in note-taking mode; with the unit's voice inflection off it drops its markers, and so
-       there is no lift -- as on the unit.  0 off, 1 armed (the next line), 2 lifting. */
-    int lift, lift_r1s, lift_val;
+       there is no lift -- as on the unit.  0 off, 1 armed (the next line), 2 lifting.
+       The line lifted is the say's own.  After a text the unit reads one more line, an empty one, with markers of
+       its own and no phoneme.  In the lockstep that line is over when the text is done.  Run ahead, the text is
+       done once its speech is over, and what was captured of the empty line is applied when the next input comes
+       (ra_end_for_input): armed when it was asked for, before those writes, the lift was spent on that line's
+       markers, in the silence between two texts, and the text itself came out flat (test_line_lift.c's
+       ahead_pause; through NVDA's driver flat or not, by where the capture had happened to end).  So the lift is
+       asked for (lift_next) and armed when its say reaches the unit (say_now: after those writes, and for a say
+       held behind an utterance still speaking when it is delivered). */
+    int lift, lift_r1s, lift_val, lift_next;
     /* The unit never echoes ^F (bh_set_int "no_echo"): the Italian Braille Lite and the Slovak Braille 'n Speak
        send XON/XOFF only, so the echo count can never say an utterance is over.  bh_busy then judges by the chip
        alone: speech under way, a phoneme playing, or the firmware's request not yet left unanswered -- and, since
@@ -446,6 +454,11 @@ static void say_now(bl_host *h, const unsigned char *data, int n)
         ra_start(&h->ra, ssi263_reg(h->chip, 3), h->ar);
     } else
         h->ra.outcome = RA_IDLE;                           /* the lockstep's own judgement from here (bh_busy) */
+    if (h->lift_next) {                                    /* the line-start lift: this say's first line */
+        h->lift = 1;
+        h->lift_r1s = 0;
+        h->lift_next = 0;
+    }
     send_now(h, data, n);
 }
 
@@ -713,7 +726,7 @@ BL_API double bh_cancel(bl_host *h, double limit, double quiet, double cut)
         h->ra.active, h->ra.capturing, h->ra.nw, h->ra.ri, h->ra.nack, h->ra.seg, h->ra.pending, h->ra.end,
         request(h), h->sent_f, h->echo_f, h->stale_f, h->n_held);
     h->n_held = h->n_held_bytes = 0;                       /* held input: dropped, as the unit's unread input is */
-    h->lift = h->lift_r1s = 0;                             /* a line-start lift not reached: cut with its line */
+    h->lift = h->lift_r1s = h->lift_next = 0;              /* a line-start lift not reached: cut with its line */
     h->ra.stop_trailing = 0;
     h->sent_f -= bl_drop(h->unit);                         /* _cmd("D"): drop what the unit has not taken yet */
     events(h);
@@ -1002,7 +1015,7 @@ BL_API int bh_get_int(const bl_host *h, const char *name)
     if (!strcmp(name, "turbo_between_lines")) return h->turbo_between_lines;
     if (!strcmp(name, "ar")) return h->ar;
     if (!strcmp(name, "log_writes")) return h->log_on;
-    if (!strcmp(name, "line_lift")) return h->lift;
+    if (!strcmp(name, "line_lift")) return h->lift_next ? 1 : h->lift;
     if (!strcmp(name, "no_echo")) return h->no_echo;
     if (!strcmp(name, "no_echo_slow")) return h->no_echo_slow;
     if (!strcmp(name, "run_ahead")) return h->ra_on;
@@ -1050,9 +1063,10 @@ BL_API void bh_set_int(bl_host *h, const char *name, int v)
     else if (!strcmp(name, "log_writes")) h->log_on = v != 0;
     else if (!strcmp(name, "no_echo")) h->no_echo = v != 0;
     else if (!strcmp(name, "no_echo_slow")) h->no_echo_slow = v != 0;
-    else if (!strcmp(name, "line_lift")) {             /* 1: lift the next line's start; 0: not (bh_cancel too) */
-        h->lift = v ? 1 : 0;
-        h->lift_r1s = 0;
+    else if (!strcmp(name, "line_lift")) {             /* 1: lift the next say's first line; 0: not (bh_cancel too) */
+        h->lift_next = v ? 1 : 0;
+        if (!v)
+            h->lift = h->lift_r1s = 0;
     }
     else if (!strcmp(name, "run_ahead"))                   /* off by default (run_ahead.h): from the next say; an */
         h->ra_on = v != 0;                                 /* utterance playing ends as it would (bh_cancel stops) */

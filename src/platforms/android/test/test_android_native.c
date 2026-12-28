@@ -53,7 +53,7 @@
  * mapping (ssa_map.h), so the "fast" cases must differ; accent-pitch, accent-glide, accent-reuse and accent-step are
  * ssa_engine.h's ssa_accent_break 1, 2, 3 and 4; speakout-pitch, speakout-settings, run-ahead, numbers,
  * mockingboard-pitch, mockingboard-numbers, mockingboard-import-ignored, mockingboard-builtin-ignored and
- * mockingboard-variant its ssa_voice_break 1 to 9, line-lift, smartalk-pitch, smartalk-numbers,
+ * mockingboard-variant its ssa_voice_break 1 to 9, line-lift (and lift-fresh its 23), smartalk-pitch, smartalk-numbers,
  * smartalk-import-ignored and smartalk-builtin-ignored its 10 to 14, trillions its 17, synphonix-pitch,
  * synphonix-numbers, synphonix-import-ignored and synphonix-builtin-ignored its 18 to 21, supervoice-pitch its 22;
  * import-hash, import-dsk, import-lang, import-release, import-units, import-sb, import-st, import-sp and import-sv
@@ -78,6 +78,7 @@
 #include "blazie/bl_firmware.h"
 #include "blazie/bl_numbers.h"
 #include "blazie/bl_state.h"
+#include "blazie/bl_voice.h"
 
 static const char *HELLO = "Hello there. This is the Braille Lite, speaking on a phone.";
 /* 0.8's Blazie units (test_android_native.py's LANGS, in the same order): the voice, the case's name, a sentence in
@@ -89,6 +90,10 @@ static const struct { int voice; const char *name, *text, *probe; } LANGS[] = {
     {SSA_ITALIAN, "it", "Buongiorno. Perch\xc3\xa9 no? Costa 1.234 euro.", "Ciao."},
     {SSA_SLOVAK, "sk", "Dobr\xc3\xbd de\xc5\x88. \xc4\x8co sa deje? Stoj\xc3\xad to 1.234 eur.", "Ahoj."},
 };
+/* the line-start lift's clock (bl_voice.h blv_clock), in the test's hand */
+static double g_lift_now;
+static double lift_clock(void) { return g_lift_now; }
+
 static const char *LONG = "This is a long message for the stop test, with a comma or two, that keeps going well "
                           "past the moment the harness says stop. It has a second sentence as well.";
 /* the Braille Lite's number words: English's, and Spain's ("1.234.567" one number, "3,5" tres coma cinco) */
@@ -1265,6 +1270,7 @@ int main(int argc, char **argv)
                     : !strcmp(brk, "synphonix-pitch") ? 18 : !strcmp(brk, "synphonix-numbers") ? 19
                     : !strcmp(brk, "synphonix-import-ignored") ? 20 : !strcmp(brk, "synphonix-builtin-ignored") ? 21
                     : !strcmp(brk, "supervoice-pitch") ? 22
+                    : !strcmp(brk, "lift-fresh") ? 23
                     : 0;
     ssa_import_break = !brk ? 0 : !strcmp(brk, "import-hash") ? 1 : !strcmp(brk, "import-dsk") ? 2
                      : !strcmp(brk, "import-lang") ? 3 : !strcmp(brk, "import-release") ? 4
@@ -1363,6 +1369,32 @@ int main(int argc, char **argv)
             if (speak(e, SSA_ENGLISH, "Writing functions.", k ? &s : &on, 100, 100, 4096, 0, &d)) return 1;
             report(k ? "lift-off" : "lift-on", &d);
             ssa_free(e);
+        }
+        /* ... and a word moved to, as a screen reader sends the icons of a home screen: "clock" said to its end, then
+           "camera" with no stop told (Android tells of none once an utterance is rendered), each on a unit of its own
+           with the clock stood still -- queued behind it (not lifted); not queued, as the service says of a request
+           that did not come at once (ssa_fresh: lifted); the setting off for it (what not lifted is); and five
+           seconds later (what lifted is: the pause lifts it under any rule).  Then the four with the unit run ahead,
+           where a lift asked for was spent on the unit's last writes for "clock" (bl_host.c's lift_next) */
+        {
+            static const char *const NAMES[] = {"lift-queued", "lift-fresh", "lift-flat", "lift-pause",
+                                                "lift-ra-queued", "lift-ra-fresh", "lift-ra-flat", "lift-ra-pause"};
+            double (*clock)(void) = blv_clock;
+            blv_clock = lift_clock;
+            for (k = 0; k < 8; k++) {
+                ssa_settings off = s, lift = on;
+                off.run_ahead = lift.run_ahead = k >= 4;
+                g_lift_now = 100.0;
+                e = ssa_new(argv[1]);
+                ssa_configure(e, 22050, 1, 0);
+                if (speak(e, SSA_ENGLISH, "clock", &lift, 100, 100, 4096, 0, &d)) return 1;
+                if (k % 4 == 1) ssa_fresh(e);
+                if (k % 4 == 3) g_lift_now += 5.0;
+                if (speak(e, SSA_ENGLISH, "camera", k % 4 == 2 ? &off : &lift, 100, 100, 4096, 0, &d)) return 1;
+                report(NAMES[k], &d);
+                ssa_free(e);
+            }
+            blv_clock = clock;
         }
     }
 

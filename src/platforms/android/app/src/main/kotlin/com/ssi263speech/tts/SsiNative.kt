@@ -109,6 +109,10 @@ object SsiNative {
     /** The synthesis thread, after a stop: the unit drops what it has not spoken, so the next utterance is clean. */
     external fun nativeCancel()
 
+    /** The synthesis thread, before [nativeStart]: the utterance to come was not queued behind the last one, so with
+     * "Lift line starts" on its first line is lifted (ssa_engine.h ssa_fresh).  For the next start alone. */
+    external fun nativeFresh()
+
     /** Let the engine go, so the next [nativeOpen] reads the unit's files afresh (after an import or a removal). */
     external fun nativeClose()
 

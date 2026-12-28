@@ -146,6 +146,7 @@ struct ssa_engine {
     int *reach;                        /* ssa_reached: (mark, frame) pairs not yet given */
     int n_reach, cap_reach;
     int stop;                          /* ssa_stop's flag: set from any thread, read with __atomic */
+    int fresh;                         /* ssa_fresh: the next utterance was not queued behind the last */
 };
 
 void ssa_default_settings(ssa_settings *s)
@@ -639,6 +640,11 @@ void ssa_cancel(ssa_engine *e)
     e->block_n = e->block_at = 0;
 }
 
+void ssa_fresh(ssa_engine *e)
+{
+    e->fresh = ssa_voice_break != 23;  /* (the control: never told) */
+}
+
 int ssa_step_pitch(int slider, int request, int (*step)(int))
 {
     int p = ssa_pitch(slider, request), base = step(clamp100(slider));
@@ -706,7 +712,8 @@ int ssa_start_marked(ssa_engine *e, int voice, const char *utf8, const ssa_setti
 {
     char err[256];
     ssv_settings o;
-    int offset, r;
+    int offset, r, fresh = e->fresh;
+    e->fresh = 0;
     ssa_cancel(e);                     /* an utterance still running is abandoned: its leftovers must not follow */
     __atomic_store_n(&e->stop, 0, __ATOMIC_SEQ_CST);
     e->frames = 0;
@@ -717,6 +724,8 @@ int ssa_start_marked(ssa_engine *e, int voice, const char *utf8, const ssa_setti
         return -1;
     e->blocks = 0;
     settings_for(e, voice, s, request_rate, request_pitch, &o, &offset);
+    if (fresh)                         /* not queued behind the last: its first line lifted (the Braille Lite's units) */
+        ssv_interrupted(e->units[voice]);
     r = say(e->units[voice], &o, utf8, offset, ats, n_ats);
     if (r < 0)                         /* the unit refused it: a synthesis error, not silence */
         return -1;

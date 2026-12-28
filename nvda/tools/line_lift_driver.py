@@ -2,8 +2,11 @@
 on, speech that follows a cancel (moving by line while speech goes on), speech into a pause (moving by line in
 silence) and the first utterance are lifted -- their first slots at the pitch byte + 1Bh, as the unit's note-taking
 mode lifts a line moved to (src/csrc/blazie/test_line_lift.c holds that to the emulated unit) -- and speech queued
-behind other speech (say-all) is not; with the setting off nothing is.  A device-paced player (each block blocks for
-its own duration), wall-clock pauses.
+behind other speech (say-all) is not; with the setting off nothing is.  And with the unit run ahead of its chip
+("Run the unit ahead"): speech into a pause, and speech after a cancel that came while nothing was being said, are
+lifted too -- a lift asked for was spent on the unit's last writes for the text before, in the silence between the
+two (bl_host.c's lift_next).  Lifted: a phoneme spoken under the raised pitch byte, not the byte alone.  A
+device-paced player (each block blocks for its own duration), wall-clock pauses.
 
     python line_lift_driver.py
     LINE_LIFT_BREAK=noarm   the driver's request never reaches the unit (must fail the lifted cases)
@@ -152,17 +155,19 @@ drv.SynthDriver._boot = boot
 
 
 def lifted_says():
-    """{said text: whether a pitch byte 1Bh above the utterance's first one was written before the next say}"""
-    out, cur, first = {}, None, None
+    """{said text: whether a phoneme of it was spoken under a pitch byte 1Bh above the utterance's first one} (the
+    byte alone is not it: raised over the silence before the text, nothing is heard of it)"""
+    out, cur, first, up = {}, None, None, False
     for e in LOG:
         if e[0] == "say":
-            cur, first = e[1], None
+            cur, first, up = e[1], None, False
             out[cur] = False
         elif e[0] == "w" and cur is not None and e[1] == 1:
             if first is None:
                 first = e[2]
-            elif e[2] == (first + 0x1B) & 0xFF:
-                out[cur] = True
+            up = e[2] == (first + 0x1B) & 0xFF
+        elif e[0] == "w" and cur is not None and e[1] == 0 and up and e[2] & 0x3F:
+            out[cur] = True
     return out
 
 
@@ -202,6 +207,20 @@ def main():
     d.speak(["Paste three four six chord", IndexCommand(6)])
     wait_done(6)
     cases.append(("pause", "Paste three four six chord", True))
+    # the unit run ahead: moving by line in a pause, then after a cancel that came while nothing was being said
+    d._set_runAhead(True)
+    d.cancel()
+    d.speak(["Find f chord", IndexCommand(9)])
+    wait_done(9)
+    time.sleep(1.0)
+    d.speak(["Create macro n chord", IndexCommand(10)])
+    wait_done(10)
+    d.cancel()
+    d.speak(["Replay macro j chord", IndexCommand(11)])
+    wait_done(11)
+    d._set_runAhead(False)
+    cases += [("ahead", "Find f chord", True), ("ahead_pause", "Create macro n chord", True),
+              ("ahead_idle", "Replay macro j chord", True)]
     # off: neither a cancel nor a pause lifts
     d._set_lineLift(False)
     d.cancel()

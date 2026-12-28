@@ -146,6 +146,15 @@ class SettingsActivity : Activity() {
             (if (v < 0) p.remove(SsiSettings.RUN_AHEAD) else p.putBoolean(SsiSettings.RUN_AHEAD, v == 1)).commit()
             Log.i("SsiSettings", "run ahead set by the test hook: ${SsiSettings.snapshot(this).runAhead}")
         }
+        // Test hook: `--ei setlinelift <0|1>` sets the Braille Lite's "Lift line starts", as its check box would (-1
+        // forgets it: off, the default); test_device_lift.py puts it back after.  `--ez liftbreak true` is that
+        // test's control: the service takes no request for a fresh one.
+        intent?.takeIf { hooks && it.hasExtra("setlinelift") }?.getIntExtra("setlinelift", -1)?.let { v ->
+            val p = SsiSettings.prefs(this).edit()
+            (if (v < 0) p.remove(SsiSettings.LINE_LIFT) else p.putBoolean(SsiSettings.LINE_LIFT, v == 1)).commit()
+            Log.i("SsiSettings", "line lift set by the test hook: ${SsiSettings.snapshot(this).lineLift}")
+        }
+        if (hooks && intent?.getBooleanExtra("liftbreak", false) == true) SsiTtsService.liftBreak = true
         // Test hook: `--ez stopbreak true` (test_engine_stop_owner.py's control) lets any stop end whatever utterance
         // owns the engine, as before #51.
         if (hooks && intent?.getBooleanExtra("stopbreak", false) == true) SsiEngine.stopBreak = true
@@ -153,7 +162,8 @@ class SettingsActivity : Activity() {
         if (hooks && intent?.getBooleanExtra("ttstest", false) == true) {
             TtsSelfTest(this, intent.getStringExtra("text") ?: sampleText.text.toString(),
                 intent.getFloatExtra("rate", 1f), intent.getFloatExtra("pitch", 1f),
-                intent.getBooleanExtra("aloud", false), intent.getIntExtra("stop", 0)).run()
+                intent.getBooleanExtra("aloud", false), intent.getIntExtra("stop", 0),
+                intent.getIntExtra("lift", 0)).run()
         }
 
         // An import already running -- this screen was rebuilt underneath it -- shows its progress again, and a

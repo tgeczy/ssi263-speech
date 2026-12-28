@@ -14,6 +14,12 @@
  *                 ear): none lifted after the first.  The pause is the listener's, not the renderer's (#77)
  *   off           lift off (the default): none lifted
  *   inflection    lift on, the unit's voice inflection off: none lifted (the firmware drops its markers)
+ *   ahead         lift on and the unit run ahead (blv_set_run_ahead), each line after a cancel: as lifted
+ *   ahead_pause   ... each line a second after the one before was heard, no cancel: as pause.  Run ahead, a line is
+ *                 done when its speech is over, and the unit's last writes for it (its closing pitch markers among
+ *                 them) are applied when the next line comes: armed before that, the lift was spent on them, in the
+ *                 silence between two lines, and the line itself came out flat
+ *   ahead_say_all ... the lines queued: none lifted after the first
  * Lines are matched by their first six phonemes (the voice's punctuation is none, note-taking mode's some: a line
  * whose opening differs is skipped); at least eight must match, and the reference must lift.  MIT.
  */
@@ -35,6 +41,8 @@ enum { QUEUED, CANCEL, PAUSE, READ_ON };
 
 static int failures;
 static double g_now;                                     /* the voice's clock (blv_clock), moved by the test only */
+static int g_raises, g_raised_spoken;                    /* voice_run's last run: its raises, and those a phoneme was
+                                                            spoken under */
 
 static double fake_clock(void)
 {
@@ -82,6 +90,25 @@ static int lifted(const opening *o, int base)
     return 0;
 }
 
+/* the raises in a log -- the pitch byte going from `base` to base + 1Bh -- and how many of them had a phoneme spoken
+   before the pitch byte left the raise again: a raise spent in the silence between two texts has none */
+static void raises(const bh_write *w, int n, int base, int *all, int *spoken)
+{
+    int k, r1 = base, up = 0, heard = 0;
+    *all = *spoken = 0;
+    for (k = 0; k < n; k++) {
+        if (w[k].reg == 1 && w[k].val != r1) {
+            if (up)
+                *spoken += heard;
+            r1 = w[k].val;
+            up = r1 == ((base + 0x1B) & 0xFF);
+            *all += up;
+            heard = 0;
+        } else if (w[k].reg == 0 && (w[k].val & 0x3F) && up)
+            heard = 1;
+    }
+}
+
 /* the help file's lines 2-15 from the firmware (as note-taking mode reads them) */
 static int help_lines(const char *fw, char lines[][128], int max)
 {
@@ -117,8 +144,8 @@ static int help_lines(const char *fw, char lines[][128], int max)
 /* the voice speaking the lines: how = QUEUED (one after the other), CANCEL (a cancel before each), PAUSE (the voice's
    clock moved on by the line before as heard, then a second), READ_ON (as heard, then a tenth of a second).  The
    clock stands still while the voice renders: rendering takes no listener's time */
-static int voice_run(const char *fw, const char *st, int lift, int how, int inflection, char lines[][128], int nl,
-                     opening *out, int *base)
+static int voice_run(const char *fw, const char *st, int lift, int how, int inflection, int ahead,
+                     char lines[][128], int nl, opening *out, int *base)
 {
     char err[256] = "";
     bl_voice *v = blv_create(fw, st, 0, RATE, inflection, 0, err, (int)sizeof err);
@@ -131,6 +158,7 @@ static int voice_run(const char *fw, const char *st, int lift, int how, int infl
     }
     blv_set(v, 50, 50, 7, 100, 1);
     blv_set_line_lift(v, lift);
+    blv_set_run_ahead(v, ahead);
     for (k = 0; k < nl; k++) {
         int done = 0, guard = 0;
         long samples = 0;
@@ -153,6 +181,7 @@ static int voice_run(const char *fw, const char *st, int lift, int how, int infl
     for (k = 0; k < n && *base < 0; k++)
         if (w[k].reg == 1)
             *base = w[k].val;
+    raises(w, n, *base, &g_raises, &g_raised_spoken);
     n = openings(w, n, out, MAXL);
     blv_destroy(v);
     return n;
@@ -229,41 +258,64 @@ int main(int argc, char **argv)
     check("reference", nref >= 10 && any >= 8, d);
 
     blv_clock = fake_clock;
-    ngot = voice_run(argv[1], argv[2], 1, CANCEL, 1, lines, nl, got, &base);
+    ngot = voice_run(argv[1], argv[2], 1, CANCEL, 1, 0, lines, nl, got, &base);
     same = alike(ref, nref, base_ref, got, ngot, &tried);
     snprintf(d, sizeof d, "%d of the %d lifted line starts found in the voice have note-taking mode's pitch bytes "
              "(%d stretches spoken)", same, tried, ngot);
     check("lifted", tried >= 8 && same == tried, d);
 
-    ngot = voice_run(argv[1], argv[2], 1, PAUSE, 1, lines, nl, got, &base);
+    ngot = voice_run(argv[1], argv[2], 1, PAUSE, 1, 0, lines, nl, got, &base);
     same = alike(ref, nref, base_ref, got, ngot, &tried);
     snprintf(d, sizeof d, "%d of the %d lifted line starts found after a pause have note-taking mode's pitch bytes",
              same, tried);
     check("pause", tried >= 8 && same == tried, d);
 
-    ngot = voice_run(argv[1], argv[2], 1, QUEUED, 1, lines, nl, got, &base);
+    ngot = voice_run(argv[1], argv[2], 1, QUEUED, 1, 0, lines, nl, got, &base);
     for (k = 0, any = 0; k < ngot; k++)
         any += lifted(&got[k], base);
     snprintf(d, sizeof d, "%d of %d queued lines lifted", any, ngot);
     check("say_all", ngot >= 8 && any == 0, d);
 
-    ngot = voice_run(argv[1], argv[2], 1, READ_ON, 1, lines, nl, got, &base);
+    ngot = voice_run(argv[1], argv[2], 1, READ_ON, 1, 0, lines, nl, got, &base);
     for (k = 0, any = 0; k < ngot; k++)
         any += lifted(&got[k], base);
     snprintf(d, sizeof d, "%d of %d lines read on lifted (each sent 0.1 s after the last was heard)", any, ngot);
     check("read_on", ngot >= 8 && any == 0, d);
 
-    ngot = voice_run(argv[1], argv[2], 0, CANCEL, 1, lines, nl, got, &base);
+    ngot = voice_run(argv[1], argv[2], 0, CANCEL, 1, 0, lines, nl, got, &base);
     for (k = 0, any = 0; k < ngot; k++)
         any += lifted(&got[k], base);
     snprintf(d, sizeof d, "%d of %d lines lifted with the setting off", any, ngot);
     check("off", ngot >= 8 && any == 0, d);
 
-    ngot = voice_run(argv[1], argv[2], 1, CANCEL, 0, lines, nl, got, &base);
+    ngot = voice_run(argv[1], argv[2], 1, CANCEL, 0, 0, lines, nl, got, &base);
     for (k = 0, any = 0; k < ngot; k++)
         any += lifted(&got[k], base);
     snprintf(d, sizeof d, "%d of %d lines lifted with the unit's voice inflection off", any, ngot);
     check("inflection", ngot >= 8 && any == 0, d);
+
+    /* the unit run ahead of its chip: the same three.  Run ahead cuts the idle rest between two texts, so fewer of
+       its stretches are told apart and open as note-taking mode's lines do.  So the raises themselves are counted
+       as well: one for each text logged (all of them after a cancel, all but the first otherwise), each with a
+       phoneme spoken under it */
+    ngot = voice_run(argv[1], argv[2], 1, CANCEL, 1, 1, lines, nl, got, &base);
+    same = alike(ref, nref, base_ref, got, ngot, &tried);
+    snprintf(d, sizeof d, "run ahead, %d of the %d lifted line starts found after a cancel have note-taking mode's "
+             "pitch bytes; %d texts: %d raises, %d with speech under them", same, tried, nl, g_raises, g_raised_spoken);
+    check("ahead", tried >= 6 && same == tried && g_raises == nl && g_raised_spoken == nl, d);
+
+    ngot = voice_run(argv[1], argv[2], 1, PAUSE, 1, 1, lines, nl, got, &base);
+    same = alike(ref, nref, base_ref, got, ngot, &tried);
+    snprintf(d, sizeof d, "run ahead, %d of the %d lifted line starts found after a pause have note-taking mode's "
+             "pitch bytes; %d texts: %d raises, %d with speech under them", same, tried, nl - 1, g_raises,
+             g_raised_spoken);
+    check("ahead_pause", tried >= 6 && same == tried && g_raises == nl - 1 && g_raised_spoken == nl - 1, d);
+
+    ngot = voice_run(argv[1], argv[2], 1, QUEUED, 1, 1, lines, nl, got, &base);
+    for (k = 0, any = 0; k < ngot; k++)
+        any += lifted(&got[k], base);
+    snprintf(d, sizeof d, "run ahead, %d of %d queued lines lifted", any, ngot);
+    check("ahead_say_all", ngot >= 8 && any == 0, d);
 
     bh_destroy(h);
     ssi263_free(chip);

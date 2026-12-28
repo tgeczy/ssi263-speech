@@ -809,12 +809,13 @@ if os.path.isfile(os.path.join(ENG, "BL2ENG.BNS")):
                             env={"LOW_RATE_BREAK": "1"}, expect_fail=True,
                             fail_marks=[r"^ok +rate 22050 ", r"^FAIL rate +8000 .*100\.0 percent of it at full scale",
                                         r"^low rate: 2 FAILED$"]))
-    # ... and through the real driver: lifted after a cancel, into a pause and first; never queued or off
+    # ... and through the real driver: lifted after a cancel, into a pause and first, with the unit run ahead too;
+    # never queued or off
     CHECKS.append(check("Blazie line-start lift through the driver", [PY, "line_lift_driver.py"]))
     CHECKS.append(check("Blazie line-start lift CONTROL (the request never reaches the unit, must fail)",
                         [PY, "line_lift_driver.py"], env={"LINE_LIFT_BREAK": "noarm"}, expect_fail=True,
                         fail_marks=[r"^FAIL first:", r"^FAIL cancel:", r"^FAIL pause:", r"^ok +queued:",
-                                    r"^line lift: 3 FAILED$"]))
+                                    r"^FAIL ahead_pause:", r"^FAIL ahead_idle:", r"^line lift: 6 FAILED$"]))
 # Say all's lines (nvda/shared/ssi263_flow.py; a listener, 2026-11-19: "it pauses after every line"): texts with only
 # indexes between them go to the unit as ONE line and every index is reported near its place -- each driver through
 # NVDA's BreakCommand honoured: a second's break before "Hello." makes it a second longer, the second silent (#71:
@@ -2097,7 +2098,17 @@ if os.path.isfile(ANDROID_TEST):
               r"^ok +desktop +default ", r"^FAILED: 5 case\(s\) differ$"]),
             ("line-lift", "Braille Lite: the line-start lift dropped",
              [r"^FAIL +desktop +lift-on differs from lift-off", r"^ok +desktop +default ",
-              r"^FAILED: 1 case\(s\) differ$"])) + ((
+              r"^FAIL +desktop +a line not queued behind the last is lifted \(.*the pause NOT lifted either",
+              r"^FAIL +desktop +a line not queued behind the last is lifted, run ahead .*the pause NOT lifted either",
+              r"^FAILED: 3 case\(s\) differ$"]),
+            # a word moved to (an icon's name, rendered whole before it is heard: Android tells of no stop then) is
+            # lifted when the service says it was not queued behind the last (ssa_fresh); never said so, it is lifted
+            # only after a cancel or half a second, as it was -- the listener's pace
+            ("lift-fresh", "Braille Lite: a line not queued behind the last never said so",
+             [r"^FAIL +desktop +a line not queued behind the last is lifted \(lift-fresh NOT as lift-pause, the pause "
+              r"lifted\)", r"^FAIL +desktop +a line not queued behind the last is lifted, run ahead \(lift-ra-fresh NOT "
+              r"as lift-ra-pause, the pause lifted\)", r"^ok +desktop +lift-on differs from lift-off",
+              r"^ok +desktop +a line queued behind the last is not \(", r"^FAILED: 2 case\(s\) differ$"])) + ((
             ("import-release", "Blazie import: the release table never tried",
              [r"^FAIL +import +bl2000/BL2HUN\.BNS \(blazie_hu, voice \d+\): import -4 ",
               r"^ok +import +BL2ENG\.BNS \(en\): import 0 ",
@@ -2203,7 +2214,7 @@ if os.path.isfile(ANDROID_TEST):
             if ANDROID_SV else ()):
         # each control runs the blocks its bug touches (SSI263_ANDROID_TEST_ONLY), not all seven voices: the gate's time
         only = {"1": "bl,accent", "accent-pitch": "accent,mini", "run-ahead": "bl,ra", "line-lift": "bl,lift",
-                "numbers": "num",
+                "lift-fresh": "bl,lift", "numbers": "num",
                 "speakout-pitch": "so", "speakout-settings": "so", "import-hash": "import", "import-dsk": "import",
                 "import-lang": "import", "import-release": "import", "import-units": "import", "import-sb": "import",
                 "import-st": "import", "smartalk-pitch": "st", "smartalk-numbers": "st",

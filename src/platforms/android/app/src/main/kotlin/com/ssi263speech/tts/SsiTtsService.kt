@@ -15,6 +15,8 @@ class SsiTtsService : TextToSpeechService() {
 
     @Volatile private var stopRequested = false
     @Volatile private var stopAt = 0L
+    @Volatile private var stopSeen = false       // a stop since the last request began (onSynthesizeText)
+    private var returnedAt = 0L                  // when the last request returned (the synthesis thread's own)
 
     override fun onCreate() {
         super.onCreate()
@@ -67,10 +69,24 @@ class SsiTtsService : TextToSpeechService() {
     override fun onStop() {
         stopAt = android.os.SystemClock.elapsedRealtime()
         stopRequested = true
+        stopSeen = true
         SsiEngine.stop(this)                 // this service's utterance only (#51)
     }
 
     override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
+        // Was this request queued behind the last one, or did the listener move on?  Android does not say
+        // (RequestOrder.kt): a fresh one's first line is lifted when "Lift line starts" is on (SsiEngine.fresh).
+        val sinceLast = android.os.SystemClock.elapsedRealtime() - returnedAt
+        val fresh = !liftBreak && RequestOrder.fresh(returnedAt != 0L, sinceLast, stopSeen)
+        stopSeen = false
+        try {
+            synthesize(request, callback, fresh, sinceLast)
+        } finally {
+            returnedAt = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun synthesize(request: SynthesisRequest, callback: SynthesisCallback, fresh: Boolean, sinceLast: Long) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         val text = request.charSequenceText?.toString() ?: ""
         // No voice at all (an APK without the Accent-PC's ROMs, no firmware imported): the voice data is not installed.
@@ -100,6 +116,7 @@ class SsiTtsService : TextToSpeechService() {
             // the framework is told which word is being spoken (rangeStart; TalkBack takes it, and apps that
             // highlight what is read).  Off by default: the marks can move a unit's pauses.
             val words = if (s.wordMarks) SsiWords.of(text) else emptyList()
+            if (fresh) SsiEngine.fresh()
             val started = SsiEngine.start(this, voice, text, s, request.speechRate, request.pitch,
                                           if (words.isEmpty()) null else IntArray(words.size) { words[it].utf8 })
             if (started < 0) {
@@ -136,11 +153,18 @@ class SsiTtsService : TextToSpeechService() {
             val late = if (stopRequested) " ${now - stopAt} ms after the stop (the unit's cancel ${now - loopEnd} ms)" else ""
             // the request's rate and pitch (percent, 100 = normal): what TalkBack asks for, e.g. for a capital letter
             Log.i(TAG, "${voice.name}: ${total / 2} samples at $rate Hz, stopped=${!finished}$late, " +
-                  "request rate ${request.speechRate} pitch ${request.pitch}")
+                  "request rate ${request.speechRate} pitch ${request.pitch}, " +
+                  (if (fresh) "fresh" else "queued") + " ($sinceLast ms after the last returned)")
             // A stop is an interruption, not a failure: screen readers treat an error as a failed utterance.
             callback.done()
         }
     }
 
-    private companion object { const val TAG = "SsiTts" }
+    companion object {
+        private const val TAG = "SsiTts"
+
+        // Test hook (the screen's --ez liftbreak true, test_device_lift.py's control): no request is ever fresh, so
+        // a line moved to is lifted only after a stop that reached the engine or half a second, as before
+        @Volatile var liftBreak = false
+    }
 }

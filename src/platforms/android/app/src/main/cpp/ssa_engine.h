@@ -213,6 +213,14 @@ void ssa_stop(ssa_engine *e);
 /* The synthesis thread, after a stop or an abandoned utterance: the unit drops what it has not spoken. */
 void ssa_cancel(ssa_engine *e);
 
+/* The synthesis thread, before ssa_start: the utterance to come was not queued behind the last one -- the listener
+   moved on, or it comes when the last has been heard -- so with "Lift line starts" on its first line is lifted, as
+   after a cancel (voices.h ssv_interrupted).  Android tells an engine of a stop only while it is still rendering,
+   and a short utterance is rendered whole before it is heard: a word moved to was lifted only when it came half a
+   second after the last one's audio (bl_voice.h), which is the listener's pace and nothing else.  The service knows
+   a queued request by its coming at once (RequestOrder.kt).  For the next ssa_start alone. */
+void ssa_fresh(ssa_engine *e);
+
 /* Non-empty blocks the unit has rendered for the current utterance (the test's stop point). */
 int ssa_blocks(const ssa_engine *e);
 
@@ -255,7 +263,8 @@ int ssa_supervoice_pitch(int slider, int request);     /* ... with the Super Voi
    a voice that would estimate them; 17: the Braille Lite's trillions read as before (test_android_native.c); 18: the
    SynPhonix's request pitch dropped (no capital offset); 19: its number words dropped (always off); 20: its imported
    copy ignored (the built-in one used); 21: its built-in copy ignored (import only); 22: the Super Voice's request
-   pitch dropped (no capital offset). */
+   pitch dropped (no capital offset); 23: ssa_fresh does nothing (a line not queued behind the last is lifted only
+   after a cancel or half a second, as before). */
 extern int ssa_accent_break;
 extern int ssa_voice_break;
 

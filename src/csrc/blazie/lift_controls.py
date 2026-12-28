@@ -32,13 +32,19 @@ CORE += [(n, os.path.join(CPU, n + ".cpp"), MAME_CXX) for n in ("z180_mame", "z1
 
 # a rule -> (its file under src/csrc/blazie, its code, the code with the rule undone, the checks that must then fail)
 VARIANTS = {
-    "the raise is + 1Bh": ("bl_host.c", "h->lift_val = (val + 0x1B) & 0xFF;", "h->lift_val = val;", ["lifted", "pause"]),
-    "a say arms the lift": ("bl_host.c", "        h->lift = v ? 1 : 0;\n", "        h->lift = 0;\n", ["lifted", "pause"]),
+    "the raise is + 1Bh": ("bl_host.c", "h->lift_val = (val + 0x1B) & 0xFF;", "h->lift_val = val;",
+                           ["ahead", "ahead_pause", "lifted", "pause"]),
+    "a say arms the lift": ("bl_host.c", "        h->lift_next = v ? 1 : 0;\n", "        h->lift_next = 0;\n",
+                            ["ahead", "ahead_pause", "lifted", "pause"]),
+    # armed when it is asked for, as it was: run ahead, the empty line after the text before takes the lift
+    "armed when its say reaches the unit": ("bl_host.c", "        h->lift_next = v ? 1 : 0;\n",
+                                            "        h->lift = v ? 1 : 0;\n        h->lift_r1s = 0;\n", ["ahead_pause"]),
     "the second marker ends it": ("bl_host.c", "                h->lift = 0;                           /* the second",
-                                  "                h->lift = 2;                           /* the second", ["lifted", "pause"]),
+                                  "                h->lift = 2;                           /* the second",
+                                  ["ahead", "ahead_pause", "lifted", "pause"]),
     # every utterance lifted, queued ones too: say-all would lift each line
-    "only after a cancel": ("bl_voice.c", "        v->lift_next = 0;\n", "", ["read_on", "say_all"]),
-    "or after a pause": ("bl_voice.c", "blv_clock() - v->quiet_since >= LIFT_PAUSE_S", "0", ["pause"]),
+    "only after a cancel": ("bl_voice.c", "        v->lift_next = 0;\n", "", ["ahead_say_all", "read_on", "say_all"]),
+    "or after a pause": ("bl_voice.c", "blv_clock() - v->quiet_since >= LIFT_PAUSE_S", "0", ["ahead_pause", "pause"]),
     # the pause counted from the end of rendering, as it was (#77): a line read on, heard to its end, is lifted
     "the pause is the listener's": ("bl_voice.c", "v->quiet_since = v->play_end > now ? v->play_end : now;",
                                     "v->quiet_since = now;", ["read_on"]),
