@@ -45,6 +45,10 @@ import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+# NVDA's rule for a setting's property, a lone getter's dropped setter included (this file's own stand-in looked both
+# accessors up through the bases, which NVDA does not)
+from nvda_properties import AutoPropertyType      # noqa: E402
 BUILD = os.path.join(REPO, "nvda", "dist", "ssi263-build", "synthDrivers")
 BREAK = os.environ.get("UNIFIED_SETTINGS_BREAK", "")
 LOG = []
@@ -107,19 +111,6 @@ class _Setting:
         self.id, self.defaultVal = id, k.get("defaultVal")
         self.configSpec, self.useConfig = "string(default=None)", True
         self.availableInSettingsRing = k.get("availableInSettingsRing", False)
-
-
-class AutoPropertyType(type):
-    """NVDA's baseObject.AutoPropertyType: properties from the _get_ / _set_ in a class's own namespace"""
-
-    def __init__(cls, name, bases, ns):
-        super().__init__(name, bases, ns)
-        for attr in list(ns):
-            if attr.startswith("_get_") or attr.startswith("_set_"):
-                prop = attr[5:]
-                getter = getattr(cls, "_get_" + prop, None)
-                setter = getattr(cls, "_set_" + prop, None)
-                setattr(cls, prop, property(getter, setter))
 
 
 class Ring:

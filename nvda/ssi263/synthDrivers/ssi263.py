@@ -152,14 +152,19 @@ def _quiet_save(inner):
     (saveSettings below); the unit's own save is taken off.  (SSI263_QUIET_INNER_SAVE_BREAK=1, the test's control.)"""
     if os.environ.get("SSI263_QUIET_INNER_SAVE_BREAK"):
         return
+    _save_off(inner)
+
+
+def _save_off(driver):
+    """a driver's saveSettings taken off NVDA's list of what runs before a configuration save"""
     try:
-        inner._unregisterConfigSaveAction()
+        driver._unregisterConfigSaveAction()
     except Exception:
         try:
             import config
-            config.pre_configSave.unregister(inner.saveSettings)
+            config.pre_configSave.unregister(driver.saveSettings)
         except Exception:
-            log.debugWarning("SSI-263: a unit's own config save could not be taken off", exc_info=True)
+            log.debugWarning("SSI-263: a driver's config save could not be taken off", exc_info=True)
 
 
 class _Unified(SynthDriver):
@@ -358,6 +363,14 @@ class _Unified(SynthDriver):
         if self._inner is not None:
             self._inner.notifySynth = _Stale
             self._inner.terminate()
+        # NVDA's own terminate (driverHandler.Driver) saves the settings and takes the save off its list; this one
+        # replaces it and did neither.  The save stays where it was (NVDA's dialog, and every configuration save
+        # while this driver runs): one here would write the values of the profile just left into the one switched
+        # to (Panthera's lesson).  The registration goes: NVDA holds it weakly, so it would end when this object is
+        # freed; taken off here, a stopped driver's save does not wait for that.  (No fault was seen from it.)
+        # (SSI263_TERMINATE_SAVE_BREAK=1, the test's control.)
+        if not os.environ.get("SSI263_TERMINATE_SAVE_BREAK"):
+            _save_off(self)
 
     def _get_supportedCommands(self):
         return self._inner.supportedCommands

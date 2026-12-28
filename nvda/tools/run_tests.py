@@ -178,7 +178,13 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
     CHECKS.append(check("0.8 driver: config save CONTROL (the units' saves left on, must fail)", [PY, "config_save.py"],
                         env={"CONFIG_SAVE_BREAK": "1"}, expect_fail=True,
                         fail_marks=[r"^FAIL inner +the unified driver started .*: a save ran blazie$",
-                                    r"^config save: 2 FAILED$"]))
+                                    r"^ok   stopped ", r"^config save: 2 FAILED$"]))
+    # ... and once stopped, the 0.8 driver's own save is off NVDA's list as NVDA's stock terminate leaves it
+    CHECKS.append(check("0.8 driver: config save CONTROL (its own save left on after terminate, must fail)",
+                        [PY, "config_save.py"], env={"CONFIG_SAVE_BREAK": "terminate"}, expect_fail=True,
+                        fail_marks=[r"^ok   inner +the unified driver started ",
+                                    r"^FAIL stopped +.*: 1 while it ran, 1 after terminate\(\)",
+                                    r"^config save: 1 FAILED$"]))
     CHECKS.append(check("0.8 driver = each unit's own driver, byte for byte", [PY, "unified_driver_equiv.py"],
                         ok=lambda out: bool(re.search(r"^(\d+) of \1 sequences byte-identical", out, re.M))))
     CHECKS.append(check("0.8 driver CONTROL (units report as themselves, must fail)", [PY, "unified_driver_equiv.py"],
@@ -205,6 +211,29 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
                        ("moved", [r"^FAIL moved ", r"^ok   missing ", r"^unified settings: 1 FAILED$"])):
         CHECKS.append(check("0.8 driver settings CONTROL (%s, must fail)" % brk, [PY, "unified_settings_test.py"],
                             env={"UNIFIED_SETTINGS_BREAK": brk}, expect_fail=True, fail_marks=marks))
+    # the units' drivers are made from shared base classes (nvda/shared/ssi263_unit.py), and NVDA makes a setting's
+    # property only from the accessors in a class's own body: a driver that overrides one of an inherited pair, or
+    # accessors in a class that is not NVDA's, leave a control that does nothing, with no error.  Every setting of
+    # every unit written as NVDA writes it and read back from the driver's own getter (unit_settings.py).  The property
+    # itself is looked at for every unit staged; a value is written where the unit's firmware is here (the Braille
+    # Lite, Speak-Out and Accent always, in this build).  One control per mistake: each driver given a subclass with
+    # a lone _get_rate (the rate fails, the pitch beside it does not), and the volume's accessors left with no
+    # property, as in a class that is not NVDA's (the volume fails, the rate does not).
+    CHECKS.append(check("unit drivers: every setting reaches its driver (NVDA's property rule)",
+                        [PY, "unit_settings.py"],
+                        ok=lambda out: bool(re.search(r"^ok   units made: \d+ of the 7 .*; kept: [3-7] of them "
+                                                      r"\(blazie, speakout, accentmini", out, re.M)
+                                            and re.search(r"^0 failure\(s\)$", out, re.M))))
+    CHECKS.append(check("unit drivers settings CONTROL (a lone getter over an inherited pair, must fail)",
+                        [PY, "unit_settings.py"], env={"UNIT_SETTINGS_BREAK": "getter"}, expect_fail=True,
+                        fail_marks=[r"^FAIL made  speakout rate: a read-only getter",
+                                    r"^FAIL kept  speakout rate: ", r"^FAIL kept  blazie rate: ",
+                                    r"^ok   kept  speakout pitch: ", r"^ok   rule "]))
+    CHECKS.append(check("unit drivers settings CONTROL (accessors with no property, must fail)",
+                        [PY, "unit_settings.py"], env={"UNIT_SETTINGS_BREAK": "mixin"}, expect_fail=True,
+                        fail_marks=[r"^FAIL made  speakout volume: no property at all",
+                                    r"^FAIL kept  speakout volume: .*hiding the property$",
+                                    r"^FAIL kept  blazie volume: ", r"^ok   kept  speakout rate: ", r"^ok   rule "]))
     # the release archive's own check (build_ssi263.py verify_archive): clean as built, and a changed DLL, a missing
     # Mockingboard file, a changed driver and an added disk image each caught by name (addon_archive_test.py)
     CHECKS.append(check("0.8 archive check sees a changed, missing or added file", [PY, "addon_archive_test.py"],

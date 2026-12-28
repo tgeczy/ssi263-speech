@@ -202,8 +202,9 @@ _sd = types.ModuleType("synthDrivers")          # NVDA's package, with the add-o
 _sd.__path__ = [BUILD]
 sys.modules["synthDrivers"] = _sd
 drv_mod = importlib.import_module("synthDrivers." + {"accent": "accentmini"}.get(WHICH, WHICH))
+DRIVER = drv_mod.SynthDriver                     # FLOW and OWN_MARKS are the class's (ssi263_unit.py)
 if ESTIMATE:
-    drv_mod.OWN_MARKS = False
+    DRIVER.OWN_MARKS = False
 if GATE and hasattr(drv_mod, "_own_marks"):
     drv_mod._own_marks = lambda firmware: True     # the control: every echoing unit's marks taken for usable
 d = drv_mod.SynthDriver()
@@ -250,7 +251,7 @@ def sound_end(audio):
 
 def flow(on):
     """the driver with its lines joined, or without (each text a line of its own)"""
-    drv_mod.FLOW = bool(on) and not BREAK
+    DRIVER.FLOW = bool(on) and not BREAK
 
 
 def main():
@@ -351,12 +352,12 @@ def main():
         unit = d._units.get(d._get_voice())
         # the Ctrl-Fs the unit is sent for the utterance, against the same with the unit's own marks unused: the
         # difference is the marks the driver gave it
-        keep = drv_mod.OWN_MARKS
-        drv_mod.OWN_MARKS = False
+        keep = DRIVER.OWN_MARKS
+        DRIVER.OWN_MARKS = False
         sent = unit.geti("sent_f")
         say(long_short)
         plain = unit.geti("sent_f") - sent
-        drv_mod.OWN_MARKS = keep
+        DRIVER.OWN_MARKS = keep
         sent = unit.geti("sent_f")
         a3, reached4 = say(long_short)
         used = unit.geti("sent_f") - sent - plain
@@ -375,11 +376,11 @@ def main():
         # the Speak-Out's and the Sounding Board's own index marks (so_voice.h): the second line's index where the box says speech is, not
         # at its share of the characters; and the line as long as without them (the box's speech is the same)
         long_short = [IndexCommand(1), "w w w w", IndexCommand(2), "it is on this"]
-        keep = drv_mod.OWN_MARKS
-        drv_mod.OWN_MARKS = False
+        keep = DRIVER.OWN_MARKS
+        DRIVER.OWN_MARKS = False
         say(long_short)
         est, _ = say(long_short)
-        drv_mod.OWN_MARKS = keep
+        DRIVER.OWN_MARKS = keep
         a3, reached4 = say(long_short)
         at = reached4.get(2, 0) / (float(len(a3)) or 1.0)
         check("own", sorted(reached4) == [1, 2] and at >= OWN_AT and reached4.get(2, 0) < len(a3)
