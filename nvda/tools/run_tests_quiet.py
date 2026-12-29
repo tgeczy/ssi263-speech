@@ -94,6 +94,18 @@ def alive(pid):
         k32.CloseHandle(wt.HANDLE(h))
 
 
+def still_runs(pid, within=5.0):
+    """Ending a job's programs is asked for, and done a moment later: on a machine busy with the whole suite the
+    program a check left behind was still there when this looked at once (the suite's second full run with these
+    cases: 'STILL RUNNING', once in seven).  So: still running after `within` seconds."""
+    t0 = time.monotonic()
+    while alive(pid):
+        if time.monotonic() - t0 > within:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def outliver(note):
     """a program of this check's own that would run on for two minutes, its process id written to `note`"""
     p = subprocess.Popen([PY, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL,
@@ -130,8 +142,9 @@ def as_check(what, arg):
         print("left one running")
     elif what == "gone":                # (run after stays, alone: is its program still there?)
         pid = int(open(arg).read())
-        print("pid %d %s" % (pid, "STILL RUNS" if alive(pid) else "gone"))
-        return 1 if alive(pid) else 0
+        still = still_runs(pid)
+        print("pid %d %s" % (pid, "STILL RUNS" if still else "gone"))
+        return 1 if still else 0
     return 0
 
 
@@ -185,7 +198,7 @@ def main():
                            timeout=120, encoding="utf-8", errors="replace")
         out = p.stdout + p.stderr
         left = open(os.path.join(tmp, "left.pid")).read() if os.path.isfile(os.path.join(tmp, "left.pid")) else ""
-        left_alive = bool(left) and alive(int(left))
+        left_alive = bool(left) and still_runs(int(left))
     lines = {}
     for m in re.finditer(r"^(ok|FAIL) +(quiet [a-z ]+?) +\d+ s  (.*)$", out, re.M):
         lines[m.group(2)] = (m.group(1) == "ok", m.group(3))
