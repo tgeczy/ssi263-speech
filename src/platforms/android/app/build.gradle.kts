@@ -67,8 +67,8 @@ android {
         applicationId = "com.ssi263speech.tts"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.9.7"
+        versionCode = 13
+        versionName = "0.9.8"
 
         ndk {
             abiFilters += abis
