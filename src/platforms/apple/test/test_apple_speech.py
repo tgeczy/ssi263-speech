@@ -8,6 +8,8 @@
   Speak-Out; the Accent-PC; the Accent-mini): byte for byte the segments through ssa_start/ssa_pull directly with the
   pauses' zeros between them -- the voice's own PCM, which test_android_native.py and test_apple_core.py hold to the
   desktop -- and a stop: nothing after it (-2, and again -2), and the next request clean.
+- "Lift line starts" (ssp_speech_fresh): a request moved to has the first line of its first text lifted, one queued
+  behind the last has not, both the engine's own PCM (speech-3 forgets the move).
 - Aicom's files (ssp_import): each known by its sha256 under any name, one changed byte not, and the Braille Lite's,
   the Speak-Out's and the Mockingboard's still judged as Android judges them -- the Mockingboard's file, and the
   toolkit's disk image (MOCKINGBOARD_DISKS in paths.local) in DOS and ProDOS order, a blank disk and another disk;
@@ -27,7 +29,7 @@
 
     sh src/platforms/apple/build_apple.sh macos            first
     python src/platforms/apple/test/test_apple_speech.py
-    SSI263_APPLE_SPEECH_BREAK=ssml-1|ssml-2|ssml-3|speech-1|speech-2|import|import-2|synphonix|synphonix-import|
+    SSI263_APPLE_SPEECH_BREAK=ssml-1|ssml-2|ssml-3|speech-1|speech-2|speech-3|import|import-2|synphonix|synphonix-import|
         supervoice|supervoice-import python ...                                                 the controls:
                                                                                                 each must FAIL
 
@@ -225,6 +227,25 @@ def check_speak(exe, data, aicom, env, releases=()):
     return bad
 
 
+def check_lift(exe, data, env):
+    """"Lift line starts": a request moved to (ssp_speech_fresh) has its first text lifted and no other, one queued has
+    none, each the engine's own PCM for it; and the two differ (speech-3 forgets the move: the same)."""
+    out = subprocess.run([exe, "--lift", data], capture_output=True, text=True, env=env)
+    rows = {p[1]: p[2:] for p in (line.split() for line in out.stdout.splitlines()) if p[0] == "lift"}
+    if "skip lift" in out.stdout:
+        print("skip  lift   no English Braille Lite")
+        return 0
+    bad = 0
+    for k in ("queued", "moved"):
+        r = rows.get(k)
+        ok = bool(r) and int(r[0]) > 0 and r[:2] == r[2:]
+        print("%-5s lift   a text %s: %s" % ("ok" if ok else "FAIL", k, " ".join(r or [out.stderr.strip()[-200:]])))
+        bad += not ok
+    ok = bool(rows) and rows.get("queued", [])[:2] != rows.get("moved", [])[:2]
+    print("%-5s lift   the text moved to is lifted, the one queued is not" % ("ok" if ok else "FAIL"))
+    return bad + (not ok)
+
+
 def check_import(exe, data, tmp, env, firmware=None):
     out = os.path.join(tmp, "imported.bin")
     cases = []
@@ -350,6 +371,7 @@ def main():
                 f.write(bytes([b[0] ^ 1]))
         releases, bad = release_voices.add(data, a.firmware)
         bad += check_parse(exe, env) + check_speak(exe, data, a.aicom, env, releases) + \
+            check_lift(exe, data, env) + \
             check_import(exe, data, tmp, env, a.firmware)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

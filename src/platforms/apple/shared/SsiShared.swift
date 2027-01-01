@@ -216,7 +216,9 @@ enum SsiShared {
         static let shortPauses = "short_pauses"         // the Braille Lite's
         static let numbers = "numbers"                  // "Read numbers as words": the Braille Lite's, the Mockingboard's
         static let runAhead = "run_ahead"               // the Braille Lite's, EXPERIMENTAL
-        static let lineLift = "line_lift"               // the Braille Lite's "Lift line starts (as note-taking mode)"
+        static let lineLift = "line_lift"               // the Braille Lite's "Lift line starts": 0 off, 1 predictive, 2
+                                                        // always (LineLift.swift; until 0.9.0 (16) a switch, whose
+                                                        // on is read as 1)
         static let inflection = "inflection"            // the Braille Lite's and the Accents' voice inflection
         static let soTone = "speakout_tone"             // the Speak-Out's, 0-25 = A-Z
         static let soJoin = "speakout_join"
@@ -235,7 +237,8 @@ enum SsiShared {
 
     struct Settings {
         var rate = 50, pitch = 50, volume = SsiShared.defaultVolume, tone = 7
-        var shortPauses = true, numbers = true, runAhead = false, lineLift = false, inflection = true
+        var shortPauses = true, numbers = true, runAhead = false, inflection = true
+        var lineLift = 0                                // LineLift.Mode
         var soTone = 8, soJoin = true, soShortPauses = true
         var pauseMode = 1
         var whine = 0
@@ -265,7 +268,7 @@ enum SsiShared {
         s.shortPauses = bool(Key.shortPauses, true)
         s.numbers = bool(Key.numbers, true)
         s.runAhead = bool(Key.runAhead, false)
-        s.lineLift = bool(Key.lineLift, false)
+        s.lineLift = int(Key.lineLift, 0, 2, 0)
         s.inflection = bool(Key.inflection, true)
         s.soTone = int(Key.soTone, 0, 25, 8)
         s.soJoin = bool(Key.soJoin, true)
@@ -290,7 +293,7 @@ enum SsiShared {
         n.pack = s.shortPauses ? 1 : 0
         n.numbers = s.numbers ? 1 : 0
         n.run_ahead = s.runAhead ? 1 : 0
-        n.line_lift = s.lineLift ? 1 : 0
+        n.line_lift = s.lineLift > 0 ? 1 : 0
         n.so_tone = Int32(s.soTone)
         n.so_join = s.soJoin ? 1 : 0
         n.so_short = s.soShortPauses ? 1 : 0

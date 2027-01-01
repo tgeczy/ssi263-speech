@@ -7,10 +7,11 @@
  *                                               every voice whose files are there: each request through ssp_speech
  *                                               against its reference, the segments through ssa_start/ssa_pull
  *                                               directly with the pauses' zeros between them, on an engine of its own
+ *     test_apple_speech --lift <data folder>    a text moved to and one read on to, "Lift line starts" on
  *     test_apple_speech --import <file> <out>   ssp_import_firmware's judgement
  *
  * SSI263_APPLE_SPEECH_BREAK puts one bug back (test_apple_speech.py's controls): ssml-1, ssml-2, ssml-3
- * (ssp_ssml_break), speech-1, speech-2 (ssp_speech_break), import, import-2 (ssp_import_break 1, 2), synphonix (the
+ * (ssp_ssml_break), speech-1, speech-2, speech-3 (ssp_speech_break), import, import-2 (ssp_import_break 1, 2), synphonix (the
  * SynPhonix's imported VEST.COM ignored: ssa_voice_break 20, the built-in copy the Apple apps never have used
  * instead), synphonix-import (VEST.COM never known: ssa_import_break 8), supervoice-import (the Super Voice's program
  * and disk never known: ssa_import_break 9).  supervoice (a changed SUPERTOK.BIN staged) is test_apple_speech.py's.
@@ -246,6 +247,47 @@ static int import(const char *file, const char *out)
     return 0;
 }
 
+/* "Lift line starts" through ssp_speech: "clock" said to its end, then a request of two texts with no stop told, on
+ * the English Braille Lite -- queued behind it, and moved to (ssp_speech_fresh) -- each against its texts through
+ * ssa_start/ssa_pull, the first after ssa_fresh when it was moved to, the second never; and the two not the same. */
+static int lift(const char *data)
+{
+    static const char *TEXT[3] = {"clock", "camera", "mail"};
+    static short buf[CAP];
+    digest got[2], want[2];
+    ssa_settings s;
+    ssa_default_settings(&s);
+    s.line_lift = 1;
+    for (int k = 0; k < 2; k++) {
+        ssa_engine *mine = ssa_new(data), *ref = ssa_new(data);
+        ssp_speech *p = ssp_speech_new(mine);
+        ssp_segment one = {(char *)TEXT[0], 0}, two[2] = {{(char *)TEXT[1], 0}, {(char *)TEXT[2], 0}};
+        ssp_request a, b;
+        digest d;
+        int after, n;
+        if (!ssa_has_voice(mine, SSA_ENGLISH)) { printf("skip lift\n"); return 0; }
+        ssp_parse("<speak>x</speak>", SSP_PAUSE_OFF, &a);      /* the defaults of a request, with our texts */
+        b = a;
+        a.seg = &one; a.n = 1;
+        b.seg = two; b.n = 2;
+        spoken(p, SSA_ENGLISH, &a, &s, -1, &d, &after);
+        if (k) ssp_speech_fresh(p);
+        spoken(p, SSA_ENGLISH, &b, &s, -1, &got[k], &after);
+        fresh(&want[k]);
+        for (int t = 0; t < 3; t++) {
+            if (t == 1 && k) ssa_fresh(ref);
+            if (ssa_start(ref, SSA_ENGLISH, TEXT[t], &s, b.rate, b.pitch) != 0) return 1;
+            while ((n = ssa_pull(ref, buf, CAP)) > 0)
+                if (t) eat(&want[k], buf, n);
+        }
+        printf("lift %s %ld %016llx %ld %016llx\n", k ? "moved" : "queued", got[k].samples, got[k].h, want[k].samples, want[k].h);
+        ssp_speech_free(p);
+        ssa_free(mine);
+        ssa_free(ref);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *brk = getenv("SSI263_APPLE_SPEECH_BREAK");
@@ -255,6 +297,7 @@ int main(int argc, char **argv)
         else if (!strcmp(brk, "ssml-3")) ssp_ssml_break = 3;
         else if (!strcmp(brk, "speech-1")) ssp_speech_break = 1;
         else if (!strcmp(brk, "speech-2")) ssp_speech_break = 2;
+        else if (!strcmp(brk, "speech-3")) ssp_speech_break = 3;
         else if (!strcmp(brk, "import")) ssp_import_break = 1;
         else if (!strcmp(brk, "import-2")) ssp_import_break = 2;
         else if (!strcmp(brk, "synphonix")) ssa_voice_break = 20;
@@ -263,6 +306,7 @@ int main(int argc, char **argv)
     }
     if (argc >= 2 && !strcmp(argv[1], "--parse")) return parse();
     if (argc >= 4 && !strcmp(argv[1], "--speak")) return speak(argv[2], argv[3], argc >= 5 ? argv[4] : NULL);
+    if (argc >= 3 && !strcmp(argv[1], "--lift")) return lift(argv[2]);
     if (argc >= 4 && !strcmp(argv[1], "--import")) return import(argv[2], argv[3]);
     fprintf(stderr, "usage: test_apple_speech --parse | --speak <data> <aicom> [<SPKEMS.DVC>] | --import <file> <out>\n");
     return 2;

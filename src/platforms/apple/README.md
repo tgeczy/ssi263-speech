@@ -81,6 +81,12 @@ no file), where to choose the voice, the licences. On the Mac, `say` sees the vo
 -o hello.aiff "Hello there."` (or `--file-format=WAVE`) writes the same voice to a file. Voice settings:
 the voice and Lock language, rate, pitch, tone, engine volume (135 percent by default), the unit's settings (inflection,
 short pauses, numbers, run ahead, line lift, the idle sound, the sample rate), the Speak-Out's, and VoiceOver's pauses.
+"Lift line starts" (the Braille Lite's, as the unit does for a line moved to) has three choices: Off, Predictive and
+Always (Tomi, 2026-12-31). The system never says whether a request was moved to or is read on to, so Predictive goes by
+the timing (`extension/LineLift.swift`, with the measurements): a text that cuts the last one off is lifted, and so is
+one that comes after it ended, but two in a row that come just as the last has ended are a read all, flat from then on.
+So a read all's first two pieces are lifted, and a move is missed only when two in a row fall on that moment. Always
+lifts every request, a read all's too, as Android does. The switch the setting was before is read as Predictive when on.
 Left out on purpose: Android's built-in Accent-PC and Mockingboards (the app carries no firmware), its update check (the
 App Store's), and 44 kHz (the Audio Unit runs at 22050).
 
@@ -155,14 +161,14 @@ carries no firmware at all (Android's checks, plus Aicom's files). The icon is d
     python src/platforms/apple/test/test_apple_core.py [--simulator]
     SSI263_APPLE_TEST_BREAK=1 python src/platforms/apple/test/test_apple_core.py      control: must FAIL
     python src/platforms/apple/test/test_apple_speech.py
-    SSI263_APPLE_SPEECH_BREAK=ssml-1|ssml-2|ssml-3|speech-1|speech-2|import|import-2|synphonix|synphonix-import|
+    SSI263_APPLE_SPEECH_BREAK=ssml-1|ssml-2|ssml-3|speech-1|speech-2|speech-3|import|import-2|synphonix|synphonix-import|
         supervoice|supervoice-import python ...                                                                       controls: each FAILs
     sh src/platforms/apple/test/run_swift_tests.sh                                     the import, in Swift
     sh src/platforms/apple/test/test_installer.sh                  the app's import on the real firmware, as the app runs it,
                                                                    then the unit tab's catalog and two units started
     SSI263_UNIT_BREAK=factory|restart sh src/platforms/apple/test/test_installer.sh     controls: each FAILs
     sh src/platforms/apple/test/test_extension.sh                  the speech extension as the system drives it
-    SSI263_EXTENSION_BREAK=silent|whine|stop sh src/platforms/apple/test/test_extension.sh   controls: each FAILs
+    SSI263_EXTENSION_BREAK=silent|whine|stop|lift|lift-one sh src/platforms/apple/test/test_extension.sh   controls: each FAILs
     SSI263_SANITIZE=thread sh .../test_extension.sh   under the thread sanitizer (Xcode 27): no race; with =stop, #56's
     SSI263_IMPORT_BREAK=1|unopened|state|state-sizes|speakout|mockingboard|accent|release|soundingboard|smartalk|smartalkname|synphonix|supervoice|same|export|exportcancel sh .../run_swift_tests.sh   controls
 
@@ -188,6 +194,8 @@ must fail.
   staged into the test's data folder, it speaks after the SynPhonix (`supervoice` stages a copy with one byte changed,
   which the host refuses); its program is known from itself, a disk laid out around it and the real `SUPERV.DSK`, the
   program alone written, and a changed program is not (`supervoice-import`: ssa_import_break 9).
+- **Lift line starts:** a request moved to (`ssp_speech_fresh`) has the first line of its first text lifted, a queued one
+  has not, both the engine's own PCM (`speech-3` forgets the move).
 - **Import:** each of Aicom's files is known by its sha256 under any name, but not with one byte changed; `VEST.COM`
   is known by its content, a copy with another card's serial as well, and written as it came (`synphonix-import`
   never knows it); a release

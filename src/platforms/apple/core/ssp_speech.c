@@ -17,6 +17,7 @@ struct ssp_speech {
     int speaking;                      /* the unit is speaking segment k (else its pause, or the next to start) */
     long silence;                      /* zeros still to come after segment k */
     int errors;
+    int fresh, lift;                   /* ssp_speech_fresh, for the next start; for this request's first text */
     int stop;                          /* ssp_speech_stop's flag, any thread: __atomic */
 };
 
@@ -44,6 +45,8 @@ void ssp_speech_free(ssp_speech *p)
     free(p);
 }
 
+void ssp_speech_fresh(ssp_speech *p) { p->fresh = ssp_speech_break != 3; }   /* (3: the control, forgotten) */
+
 int ssp_speech_start(ssp_speech *p, int voice, const ssp_request *r, const ssa_settings *s)
 {
     ssa_cancel(p->e);                  /* a request still running is abandoned */
@@ -54,6 +57,8 @@ int ssp_speech_start(ssp_speech *p, int voice, const ssp_request *r, const ssa_s
     p->rate = r->rate;
     p->pitch = r->pitch;
     p->errors = 0;
+    p->lift = p->fresh;
+    p->fresh = 0;
     if (r->n <= 0) return 1;
     p->seg = (ssp_segment *)calloc((size_t)r->n, sizeof *p->seg);
     if (!p->seg) return 1;
@@ -78,6 +83,8 @@ static void next_segment(ssp_speech *p)
     if (p->k >= p->n) return;
     p->silence = ssp_speech_break == 1 ? 0 : (long)p->seg[p->k].pause_ms * ssa_sample_rate(p->e) / 1000;
     if (!p->seg[p->k].text[0]) return;
+    if (p->lift) ssa_fresh(p->e);      /* the request's first text alone: the rest are read on to */
+    p->lift = 0;
     r = ssa_start(p->e, p->voice, p->seg[p->k].text, &p->s, p->rate, p->pitch);
     if (r < 0) p->errors++;
     p->speaking = r == 0;

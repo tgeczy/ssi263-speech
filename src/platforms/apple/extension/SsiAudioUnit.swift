@@ -25,7 +25,8 @@ import os
 
 /// The host-side test's controls (SSI263_EXTENSION_BREAK, ExtensionTests.swift; never set in the extension): `silent`
 /// lets a request that made no sound complete with no frames (#61); `whine` forgets that a new engine boots with no
-/// idle sound (#57); `stop` reads the player for a stop without the lock (#56).
+/// idle sound (#57); `stop` reads the player for a stop without the lock (#56); `lift` never tells the unit a text was
+/// moved to, as before LineLift; `lift-one` takes one request just after the last one's end as reading on.
 private let control = ProcessInfo.processInfo.environment["SSI263_EXTENSION_BREAK"] ?? ""
 
 private let log = Logger(subsystem: "com.ssi263speech.app.synth-extension", category: "speech")
@@ -38,22 +39,40 @@ final class RenderState: @unchecked Sendable {
     private var generation = 0
     private var finished = true
     private var handed = false                          // the request has handed over a frame
+    // for LineLift: the request's first frame asked for, its frames, all handed over (Complete said), and cut before
+    private var started: Double?
+    private var made = 0
+    private var told = false
+    private var cut = false
+    private var lineLift = LineLift()
 
-    /// A new request: everything before it dropped.  Its generation.
-    func begin() -> Int {
+    /// Seconds, as the sound is played by; the host-side test sets its own.
+    static var clock: () -> Double = { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    /// A new request: everything before it dropped.  Its generation, and whether its first line is lifted.
+    func begin(_ mode: LineLift.Mode) -> (Int, Bool) {
         lock.lock(); defer { lock.unlock() }
+        let last = started.map {
+            LineLift.Last(start: $0, length: Double(made) / Double(SsiShared.outputRate), whole: told && !cut)
+        }
+        let lift = lineLift.lifts(mode, now: RenderState.clock(), last: last, closeToReadOn: control == "lift-one" ? 1 : 2)
+        started = nil
+        made = 0
+        told = false
+        cut = false
         generation += 1
         samples.removeAll(keepingCapacity: true)
         offset = 0
         finished = false
         handed = false
         lock.broadcast()
-        return generation
+        return (generation, lift)
     }
 
     /// A cancel: the request dropped and finished, so the render block completes at once.
     func cancel() {
         lock.lock(); defer { lock.unlock() }
+        if !told { cut = true }
         generation += 1
         samples.removeAll(keepingCapacity: true)
         offset = 0
@@ -74,6 +93,7 @@ final class RenderState: @unchecked Sendable {
         samples.reserveCapacity(samples.count + n)
         for i in 0..<n { samples.append(Float32(pcm[i]) * scale) }
         if n > 0 { handed = true }
+        made += n
         lock.broadcast()
         return true
     }
@@ -105,12 +125,14 @@ final class RenderState: @unchecked Sendable {
         if n > 0 {
             samples.withUnsafeBufferPointer { out.update(from: $0.baseAddress! + offset, count: n) }
             offset += n
+            if started == nil { started = RenderState.clock() }
         }
         if offset >= samples.count {
             if offset > 1 << 20 {          // a long request: the played part let go
                 samples.removeAll(keepingCapacity: false)
                 offset = 0
             }
+            if finished { told = true }
             return (n, finished)
         }
         return (n, false)
@@ -225,9 +247,9 @@ public final class SsiAudioUnit: AVSpeechSynthesisProviderAudioUnit {
     // MARK: - Synthesis
 
     public override func synthesizeSpeechRequest(_ request: AVSpeechSynthesisProviderRequest) {
-        let generation = state.begin()
-        stopPlayer()                                      // a request still being made: let go before its next block
         let settings = SsiShared.load()
+        let (generation, lift) = state.begin(LineLift.Mode(rawValue: settings.lineLift) ?? .off)
+        stopPlayer()                                      // a request still being made: let go before its next block
         let ssml = request.ssmlRepresentation
         let identifier = request.voice.identifier
         if settings.logRequests {
@@ -236,12 +258,13 @@ public final class SsiAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             log.debug("request \(generation, privacy: .public) \(identifier, privacy: .public): \(ssml, privacy: .public)")
         }
         synthesis.async { [self] in
-            speak(generation, ssml: ssml, identifier: identifier, settings: settings)
+            speak(generation, ssml: ssml, identifier: identifier, settings: settings, lift: lift)
         }
     }
 
     /// On the synthesis queue: the request, block by block, into the render state while it is the current one.
-    private func speak(_ generation: Int, ssml: String, identifier: String, settings: SsiShared.Settings) {
+    private func speak(_ generation: Int, ssml: String, identifier: String, settings: SsiShared.Settings,
+                       lift: Bool) {
         defer { state.finish(generation) }
         guard state.isCurrent(generation) else { return }
         ensureEngine()
@@ -279,6 +302,11 @@ public final class SsiAudioUnit: AVSpeechSynthesisProviderAudioUnit {
             whine = settings.whine
         }
         var native = SsiShared.native(settings)
+        // "Lift line starts": LineLift says which, both ways, so the unit's own half-second rule is never asked
+        if control != "lift" {
+            native.line_lift = lift ? 1 : 0
+            if lift { ssp_speech_fresh(p) }
+        }
         guard ssp_speech_start(p, voice.index, &request, &native) == 0 else { return }
         // the units' rate brought up to the Audio Unit's, one converter for the whole utterance
         let upsampler = e.sampleRate == SsiShared.outputRate ? nil : Upsampler(from: e.sampleRate, to: SsiShared.outputRate)

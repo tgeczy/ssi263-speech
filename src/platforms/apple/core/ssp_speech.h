@@ -25,6 +25,10 @@ typedef struct ssp_speech ssp_speech;
 ssp_speech *ssp_speech_new(ssa_engine *e);
 void ssp_speech_free(ssp_speech *p);
 
+/* Before ssp_speech_start: the request to come was moved to, not read on to, so with "Lift line starts" on, the first
+   line of its first text is lifted (ssa_engine.h ssa_fresh).  For the next start alone. */
+void ssp_speech_fresh(ssp_speech *p);
+
 /* Starts the request r (copied) on the voice with the app's settings s, the request's own rate and pitch on top of
    them (ssa_map.h).  Abandons a request still running.  0: there is audio (or silence) to pull; 1: nothing at all. */
 int ssp_speech_start(ssp_speech *p, int voice, const ssp_request *r, const ssa_settings *s);
@@ -39,7 +43,7 @@ void ssp_speech_stop(ssp_speech *p);
 int ssp_speech_errors(const ssp_speech *p);
 
 /* The test's control (test_apple_speech.c sets it; the app never does): 1 skips the pauses' silence; 2 forgets a stop
-   at the next segment (a cancelled request's later segments would still be spoken). */
+   at the next segment (a cancelled request's later segments would still be spoken); 3 forgets ssp_speech_fresh. */
 extern int ssp_speech_break;
 
 #ifdef __cplusplus

@@ -298,7 +298,7 @@ struct VoiceSettingsView: View {
     @AppStorage(SsiShared.Key.shortPauses, store: store) private var shortPauses = true
     @AppStorage(SsiShared.Key.numbers, store: store) private var numbers = true
     @AppStorage(SsiShared.Key.runAhead, store: store) private var runAhead = false
-    @AppStorage(SsiShared.Key.lineLift, store: store) private var lineLift = false
+    @AppStorage(SsiShared.Key.lineLift, store: store) private var lineLift = 0
     @AppStorage(SsiShared.Key.lockLanguage, store: store) private var lockLanguage = false
     @AppStorage(SsiShared.Key.voice, store: store) private var chosenVoice = "accentsa"
     @AppStorage(SsiShared.Key.soTone, store: store) private var soTone = 8
@@ -397,10 +397,17 @@ struct VoiceSettingsView: View {
                 Text("The English and Spanish Braille Lite only, experimental and off by default, as in the NVDA " +
                      "add-on: the unit runs ahead of its speech chip, so long text starts sooner. It needs short " +
                      "pauses on.").font(.footnote)
-                Toggle("Lift line starts (as note-taking mode)", isOn: $lineLift)
-                Text("The English Braille Lite only, off by default, as in the NVDA add-on: like the unit when you " +
-                     "move by line, the start of a line spoken after you interrupt speech, or after a pause, slides " +
-                     "up in pitch. Reading on is never lifted.").font(.footnote)
+                Picker("Lift line starts (as note-taking mode)", selection: $lineLift) {
+                    Text("Off").tag(0)
+                    Text("Predictive").tag(1)
+                    Text("Always").tag(2)
+                }
+                Text("The English Braille Lite only, off by default, as in the NVDA add-on: the start of a line " +
+                     "slides up in pitch, as on the unit when you move by line. Predictive is close to the real " +
+                     "unit: lines you move to are lifted, and reading on is not. The system does not say which is " +
+                     "which, so the app goes by the timing: the first two lines of a read all are lifted, and now " +
+                     "and then a line you move to may not be. Always lifts every line, so it never misses one, but " +
+                     "a read all is lifted throughout, as the real unit never did.").font(.footnote)
                 Picker("Idle sound", selection: $whine) {
                     Text("Off").tag(0)
                     Text("Hiss").tag(1)

@@ -7,12 +7,14 @@
 // - A request that makes no sound, at Pauses Off, still hands over a moment of silence, so the system moves on (#61).
 // - The idle sound (Hiss) survives a firmware change: a request after the stamp is bumped is the same PCM as on an
 //   Audio Unit made with Hiss set, and not the same as without it (#57).
+// - "Lift line starts": the rule on the timings measured with VoiceOver (LineLift.swift), and through the Audio Unit a
+//   short text rendered whole, then cut, then another: lifted, which the unit's half-second rule alone missed.
 // - A stop from the system's thread while a firmware change frees the player waits until it is freed (#56); under
 //   the thread sanitizer, stops hammered from another thread through firmware changes, with no hook, for the
 //   sanitizer to see any unsynchronised access.
 //
 //     sh src/platforms/apple/test/test_extension.sh
-//     SSI263_EXTENSION_BREAK=silent|whine|stop sh ...      the controls: each must FAIL
+//     SSI263_EXTENSION_BREAK=silent|whine|stop|lift|lift-one sh ...      the controls: each must FAIL
 //     SSI263_SANITIZE=thread sh ...                        with the thread sanitizer (=stop: it must report a race)
 import AVFoundation
 
@@ -136,6 +138,80 @@ if ProcessInfo.processInfo.environment["SSI263_SANITIZE"] == "thread" {
     stopping.set()
     done.wait()
     check("stops from another thread through 12 firmware changes", true, "the sanitizer reports any race itself")
+}
+
+// "Lift line starts", the rule alone, on what was measured (2026-12-31; LineLift.swift).  Each text lasts a second; `late`
+// is how long after its end the next comes (ms), nil for a text cut off before all of it was handed over.
+func lifted(_ mode: LineLift.Mode, _ late: [Double?]) -> String {
+    var rule = LineLift(), now = 100.0
+    var out = rule.lifts(mode, now: now, last: nil, closeToReadOn: brk == "lift-one" ? 1 : 2) ? "L" : "-"
+    for ms in late {
+        let last = LineLift.Last(start: now, length: 1, whole: ms != nil)
+        now += ms.map { 1 + $0 / 1000 } ?? 0.2
+        out += rule.lifts(mode, now: now, last: last, closeToReadOn: brk == "lift-one" ? 1 : 2) ? "L" : "-"
+    }
+    return out
+}
+let brk = ProcessInfo.processInfo.environment["SSI263_EXTENSION_BREAK"] ?? ""
+do {
+    let macReadAll: [Double?] = [59, 113, 118, 123, 109, 101, 118, 114, 116]
+    let phoneReadAll: [Double?] = [36, 53, 126, 54, 50, 56, 49, 49]
+    let queued: [Double?] = [-41, 18, 20, 9, 17]
+    let flicks: [Double?] = [724, 21, 450, 408, 406, 25, nil, 375, 237, 373, 1630]     // a person's, each after the end
+    let cut: [Double?] = [-397, -407, -716, -1413, -221, -309, nil, nil]
+    for (what, late, want) in [("read all on the Mac", macReadAll, "LL--------"),
+                               ("read all on the iPhone", phoneReadAll, "LL-------"),
+                               ("an app's queue", queued, "LL----"),
+                               ("a person's flicks, two of them where read all's pieces come", flicks, "LLLLLLLLLLLL"),
+                               ("texts cut off", cut, "LLLLLLLLL")] {
+        let got = lifted(.predictive, late)
+        check("predictive, \(what)", got == want, got)
+    }
+    check("always and off, read all", lifted(.always, macReadAll) == "LLLLLLLLLL" && lifted(.off, flicks) == "------------",
+          lifted(.always, macReadAll) + " " + lifted(.off, flicks))
+}
+
+// ... and through the Audio Unit: every frame asked for at once, as the Mac does, on a clock of the test's own, each
+// next request `late` ms after the last one's sound has ended (cancelled first, as the system does before each one).
+// The reference is an Audio Unit told line by line, Always for a lifted one (L) and Off for a flat one (-): the same PCM.
+func words(_ late: [Double], _ set: (Int) -> Void) -> [[Float32]] {
+    var now = 50.0
+    RenderState.clock = { now }
+    let au = audioUnit()
+    var out: [[Float32]] = []
+    for (k, text) in ["clock", "camera", "mail", "maps", "notes"].enumerated() {
+        if k > 0 {
+            now += Double(out[k - 1].count) / Double(SsiShared.outputRate) + late[k - 1] / 1000
+            au.cancelSpeechRequest()
+        }
+        set(k)
+        out.append(say(au, text))
+    }
+    return out
+}
+do {
+    let clock = RenderState.clock
+    func told(_ pattern: String) -> [[Float32]] {
+        let lift = Array(pattern)
+        return words([0, 0, 0, 0]) { settings.set(lift[$0] == "L" ? 2 : 0, forKey: SsiShared.Key.lineLift) }
+    }
+    let patterns = ["LLLLL", "LL---", "LLLL-", "L----", "-----"].map { ($0, told($0)) }
+    check("five ways to lift five texts, all told apart", patterns.indices.allSatisfy { a in
+        patterns.indices.allSatisfy { b in a == b || patterns[a].1 != patterns[b].1 } },
+          patterns.map { "\($0.0) \($0.1.map { $0.count }.reduce(0, +))" }.joined(separator: ", "))
+    for (what, late, old, want) in [("each cut off, rendered whole", [-300, -300, -300, -300], false, "LLLLL"),
+                                    ("each moved to 0.3 s after the end", [300, 300, 300, 300], false, "LLLLL"),
+                                    ("read all", [110, 110, 110, 110], false, "LL---"),
+                                    ("the old switch on, taken as Predictive", [-300, 300, 110, 110], true, "LLLL-")]
+            as [(String, [Double], Bool, String)] {
+        let got = words(late) { _ in
+            if old { settings.set(true, forKey: SsiShared.Key.lineLift) } else { settings.set(1, forKey: SsiShared.Key.lineLift) }
+        }
+        let is_ = patterns.filter { $0.1 == got }.map { $0.0 }.joined(separator: " or ")      // one alone counts
+        check("the Audio Unit, \(what)", is_ == want, is_)
+    }
+    settings.removeObject(forKey: SsiShared.Key.lineLift)
+    RenderState.clock = clock
 }
 
 // #61: at Pauses Off a request with text that makes no sound -- a non-breaking space alone, which the SSML counts as
