@@ -23,17 +23,18 @@ from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting
 
 _HERE = os.path.dirname(__file__)
 _ENGINE_DIR = os.path.join(_HERE, "_ssi263_synphonix")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")
 
 # the engine is this add-on's own package, imported relatively and never through sys.path (speakout.py)
-from ._ssi263_synphonix import ssi263_rates as rates
-from ._ssi263_synphonix.ssi263speech import SynPhonixC, dll_path
-from ._ssi263_synphonix.ssi263_unit import TextBoxDriver
-from ._ssi263_synphonix.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
+from ._ssi263_shared import ssi263_rates as rates
+from ._ssi263_shared.ssi263speech import SynPhonixC, dll_path
+from ._ssi263_shared.ssi263_unit import TextBoxDriver
+from ._ssi263_shared.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
 
 PART = 240                                # the characters the voice takes as one part (sp_voice.h's SPV_PART)
 
 FIRMWARE = os.path.join(_ENGINE_DIR, "VEST.COM")
-DLL = dll_path(_ENGINE_DIR)
+DLL = dll_path(_SHARED_DIR)
 VOICES = (("vest", "Artic SynPhonix", FIRMWARE),)
 
 

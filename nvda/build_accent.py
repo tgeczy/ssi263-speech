@@ -3,7 +3,7 @@ takes from dist/accent-build (no add-on of its own since 0.8)."""
 import os
 import shutil
 import sys
-from build_common import read_manifest, copy_native_binding, rm
+from build_common import read_manifest, copy_shared, rm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFEST, _ = read_manifest(os.path.join(HERE, "accent"))
@@ -22,7 +22,7 @@ def main():
     eng = os.path.join(sd, "_ssi263_accent")
     os.makedirs(eng)
     shutil.copy2(os.path.join(HERE, "accent", "synthDrivers", "accentmini.py"), sd)
-    copy_native_binding(eng)
+    copy_shared(sd)                          # the binding and the library, beside the unit's folder (its firmware)
     os.makedirs(os.path.join(eng, "accent-sa"))
     for name in ("u2.BIN", "u3.BIN", "u4.BIN"):
         shutil.copy2(os.path.join(SA_ROMS, name), os.path.join(eng, "accent-sa", name))

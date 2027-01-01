@@ -100,7 +100,7 @@ NATIVE_EQ_SUM = r"^(?!99 )\d+ of 99 sequences byte-identical to 0\.7\.0's driver
 # Only when the built add-ons are the native ones (nvda/dist/<addon>-build with ssi263speech.py, built by
 # build_speakout.py / build_accent.py once they package ssi263speech.dll).
 NATIVE_BUILT = all(os.path.isfile(os.path.join(os.path.dirname(HERE), "dist", "%s-build" % a, "synthDrivers",
-                                               "_ssi263_%s" % a, "ssi263speech.py")) for a in ("speakout", "accent"))
+                                               "_ssi263_shared", "ssi263speech.py")) for a in ("speakout", "accent"))
 if NATIVE_BUILT:
     CHECKS.append(check("native drivers = the old-driver/current-chip reference, byte for byte",
                         [PY, "native_driver_equiv.py"]))
@@ -202,7 +202,7 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
     CHECKS.append(check("0.8 driver settings: memory, order, Cancel, profiles, boot", [PY, "unified_settings_test.py"],
                         ok=lambda out: bool(re.search(r"^unified settings: all passed$", out, re.M))))
     for brk, marks in (("plain", [r"^FAIL ring_type_only ", r"^ok   profile_one_key ", r"^unified settings: 1 FAILED$"]),
-                       # (seven: old_switch, a same-type value saved and loaded, fails with them since 0.9.7)
+                       # (seven: old_switch, a same-type value saved and loaded, fails with them since 0.9.8)
                        ("sametype", [r"^FAIL profile_one_key ", r"^FAIL old_switch ", r"^ok   memory ",
                                      r"^unified settings: 7 FAILED$"]),
                        ("cancel", [r"^FAIL cancel ", r"^ok   order ", r"^unified settings: 2 FAILED$"]),
@@ -211,7 +211,7 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
                                      r"^unified settings: 3 FAILED$"]),
                        # 0.8.5: 0.8's Braille 'n Speak 2000 type forgotten -- the Slovak user not moved
                        ("moved", [r"^FAIL moved ", r"^ok   missing ", r"^unified settings: 1 FAILED$"]),
-                       # 0.9.7: "Lift line starts" became a list, and this driver had no list of its choices for
+                       # 0.9.8: "Lift line starts" became a list, and this driver had no list of its choices for
                        # NVDA's settings panel to read (an AttributeError there, and no panel: Tomi's traceback)
                        ("choices", [r"^FAIL choices .*braillelite2000's availableLinelifts", r"^ok   old_switch ",
                                     r"^unified settings: 1 FAILED$"])):
@@ -244,6 +244,21 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
     # Mockingboard file, a changed driver and an added disk image each caught by name (addon_archive_test.py)
     CHECKS.append(check("0.8 archive check sees a changed, missing or added file", [PY, "addon_archive_test.py"],
                         ok=lambda out: bool(re.search(r"^addon archive: all passed$", out, re.M))))
+    # one library for every unit (0.9.8, shared_library_test.py): the add-on's folder has it once, in the shared
+    # folder, and units of different kinds alive together in it say what each says alone.  The controls put a unit's
+    # own copy back (0.9.6's layout), and land one unit's cancel on another
+    CHECKS.append(check("one library for every unit: held once, units alive together speak as alone",
+                        [PY, "shared_library_test.py"],
+                        ok=lambda out: bool(re.search(r"^shared library: all passed$", out, re.M))))
+    CHECKS.append(check("one library CONTROL (a unit's folder has its own copy again, must fail)",
+                        [PY, "shared_library_test.py"], env={"SHARED_LIBRARY_BREAK": "copy"}, expect_fail=True,
+                        fail_marks=[r"^FAIL one ", r"_ssi263_speakout/bin/", r"^ok   apart ",
+                                    r"^shared library: 1 FAILED$"]))
+    CHECKS.append(check("one library CONTROL (one unit's cancel lands on another, must fail)",
+                        [PY, "shared_library_test.py"], env={"SHARED_LIBRARY_BREAK": "crosstalk"}, expect_fail=True,
+                        fail_marks=[r"^control: the cancel for \S+ landed on \S+ in turn 5$", r"^ok   one ",
+                                    r"^FAIL apart +\S+:\S+ +\d+ samples beside the others, \d+ alone$",
+                                    r"^shared library: 1 FAILED$"]))
     # the Super Voice's program, fetched or imported by hand into NVDA's configuration folder (userdata_test.py,
     # nvda/shared/ssi263_userfw.py): no network, the pinned sources swapped for a disk made here; one control per rule
     # (all of it needs SUPERTOK.BIN: without it the test skips and its controls -- which must fail -- would be counted
@@ -872,7 +887,7 @@ if os.path.isfile(os.path.join(ENG, "BL2ENG.BNS")):
                             fail_marks=[r"^ok +rate 22050 ", r"^FAIL rate +8000 .*100\.0 percent of it at full scale",
                                         r"^low rate: 2 FAILED$"]))
     # ... and through the real driver: lifted after a cancel, into a pause and first, with the unit run ahead too;
-    # never queued or off.  The setting's three choices (0.9.7: Off, Predictive, Always, as on Apple, Android and
+    # never queued or off.  The setting's three choices (0.9.8: Off, Predictive, Always, as on Apple, Android and
     # SAPI): on Always a queued line is lifted too, and the switch of up to 0.9.6 -- a boolean, as NVDA hands it back
     # -- is Predictive when on.  The controls: Always taken for Predictive; the old boolean not read
     CHECKS.append(check("Blazie line-start lift through the driver", [PY, "line_lift_driver.py"]))
@@ -921,7 +936,7 @@ for _which, _voice, _name in (("blazie", None, "Braille Lite"), ("blazie", "blaz
                               ("smartalk", None, "SmarTalk")):
     _file = {"accent": "accentmini"}.get(_which, _which) + ".py"
     if not os.path.isfile(os.path.join(_UNITS, _file)) or not os.path.isfile(
-            os.path.join(_UNITS, "_ssi263_" + _which, "ssi263_flow.py")):
+            os.path.join(_UNITS, "_ssi263_shared", "ssi263_flow.py")):
         continue
     if _voice == "soundingboard" and not os.path.isfile(os.path.join(_UNITS, "_ssi263_speakout", "SBLOAD.COM")):
         continue                           # (the card's drivers are not in this build)
@@ -962,7 +977,7 @@ for _which, _voice, _name in (("blazie", None, "Braille Lite"), ("speakout", Non
                               ("smartalk", None, "SmarTalk")):
     _file = {"accent": "accentmini"}.get(_which, _which) + ".py"
     if not os.path.isfile(os.path.join(_UNITS, _file)) or not os.path.isfile(
-            os.path.join(_UNITS, "_ssi263_" + _which, "ssi263_feed.py")):
+            os.path.join(_UNITS, "_ssi263_shared", "ssi263_feed.py")):
         continue
     if _voice == "soundingboard" and not os.path.isfile(os.path.join(_UNITS, "_ssi263_speakout", "SBLOAD.COM")):
         continue
@@ -1019,7 +1034,7 @@ for _which, _voice, _name in (("blazie", None, "Braille Lite"), ("speakout", Non
                               ("smartalk", None, "SmarTalk")):
     _file = {"accent": "accentmini"}.get(_which, _which) + ".py"
     if not os.path.isfile(os.path.join(_UNITS, _file)) or not os.path.isfile(
-            os.path.join(_UNITS, "_ssi263_" + _which, "ssi263_feed.py")):
+            os.path.join(_UNITS, "_ssi263_shared", "ssi263_feed.py")):
         continue
     if _voice == "soundingboard" and not os.path.isfile(os.path.join(_UNITS, "_ssi263_speakout", "SBLOAD.COM")):
         continue
@@ -1044,7 +1059,7 @@ for _which, _voice, _name in (("blazie", None, "Braille Lite"), ("speakout", Non
                               ("smartalk", None, "SmarTalk")):
     _file = {"accent": "accentmini"}.get(_which, _which) + ".py"
     if not os.path.isfile(os.path.join(_UNITS, _file)) or not os.path.isfile(
-            os.path.join(_UNITS, "_ssi263_" + _which, "ssi263_feed.py")):
+            os.path.join(_UNITS, "_ssi263_shared", "ssi263_feed.py")):
         continue
     if _voice == "soundingboard" and not os.path.isfile(os.path.join(_UNITS, "_ssi263_speakout", "SBLOAD.COM")):
         continue

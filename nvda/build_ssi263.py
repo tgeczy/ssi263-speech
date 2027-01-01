@@ -2,9 +2,11 @@
 (nvda/ssi263/synthDrivers/ssi263.py).
 
 The units are the 0.7 add-ons' own: build_blazie.py, build_speakout.py and build_accent.py are run as they are, and
-their staged synthDrivers (each driver and its engine package) are moved whole into this add-on's private package,
-synthDrivers/_ssi263_unified -- so each unit here is that add-on's, file for file.  The Mockingboard's driver
-(nvda/mockingboard) is staged beside them with its engine: the shared binding, the library, its firmware file when
+their staged synthDrivers (each driver and its own folder) are moved into this add-on's private package,
+synthDrivers/_ssi263_unified.  What every unit uses is there ONCE, in _ssi263_shared (0.9.8; build_common.copy_shared):
+the shared modules of nvda/shared, the library for both architectures and its notices.  A unit's own folder holds
+only what is that unit's -- its firmware and their notices, and the Braille Lite's engine and host.  The
+Mockingboard's driver (nvda/mockingboard) is staged beside them with its folder: its firmware file when
 the local firmware folder has it (firmware/sweet-micro-mockingboard, never in the repository; without it the voice is
 not staged) and its notices.  So is the Artic SynPhonix's (nvda/synphonix), with VEST.COM when firmware/artic-synphonix
 has it -- only the copy whose serial is replaced by 99999999 (SP_SHA256: the archive check refuses any other).  So is
@@ -20,8 +22,8 @@ into NVDA's configuration folder (nvda/shared/ssi263_userfw.py), and the archive
                                                 # dist/<name>-build as built instead of running the builders
 
 A release build ends by reading the finished archive back (Astra, Reply 164): every unit's driver, the shared
-binding, this driver and the global plugin byte for byte against their sources; every copy of ssi263speech.dll
-against the one build/win/<arch> made; every voice's firmware against the repository's firmware folder (the
+modules, this driver and the global plugin byte for byte against their sources; the library against the one
+build/win/<arch> made; no file's content in the archive twice; every voice's firmware against the repository's firmware folder (the
 Mockingboard's against its known sha256); the notices present; no disk image.  Any difference stops it.
 
 Runtime code is MIT + BSD; the firmware has its own terms (the manifest, licenses/).
@@ -33,7 +35,8 @@ import subprocess
 import sys
 import zipfile
 
-from build_common import BLAZIE_UNITS, copy_native_binding, read_manifest, rm, zip_build
+from build_common import BLAZIE_UNITS, SHARED, copy_shared, read_manifest, rm, zip_build
+from build_common import SHARED_MODULES  # noqa: F401  (what the add-on stages; addon_archive_test.py reads it here)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -80,14 +83,14 @@ can speak again, and it will be removed if its rights holders ask. It is not cov
 
 
 def stage_synphonix(unified):
-    """the SynPhonix's driver and engine, with VEST.COM and its notice; False (nothing staged) without it"""
+    """the SynPhonix's driver and folder, with VEST.COM and its notice; False (nothing staged) without it"""
     if not os.path.isfile(SP_FILE):
         print("note: no %s: the SynPhonix is not staged" % os.path.relpath(SP_FILE, REPO))
         return False
     shutil.copy2(os.path.join(HERE, "synphonix", "synthDrivers", "synphonix.py"), unified)
     eng = os.path.join(unified, "_ssi263_synphonix")
     os.makedirs(eng)
-    copy_native_binding(eng)
+    copy_shared(unified)
     shutil.copy2(SP_FILE, eng)
     lic = os.path.join(eng, "licenses")
     os.makedirs(lic, exist_ok=True)
@@ -97,24 +100,22 @@ def stage_synphonix(unified):
 
 
 def stage_supervoice(unified):
-    """the Super Voice's driver and engine, always, with NO firmware: no package carries its program (SV_SHA256, the
-    archive check refuses it); the user downloads or imports it into NVDA's configuration folder (ssi263_userfw.py)"""
+    """the Super Voice's driver, always, with NO firmware and so no folder of its own: no package carries its program
+    (SV_SHA256, the archive check refuses it); the user downloads or imports it into NVDA's configuration folder
+    (ssi263_userfw.py, in the shared folder)"""
     shutil.copy2(os.path.join(HERE, "supervoice", "synthDrivers", "supervoice.py"), unified)
-    eng = os.path.join(unified, "_ssi263_supervoice")
-    os.makedirs(eng)
-    copy_native_binding(eng)
-    shutil.copy2(os.path.join(HERE, "shared", "ssi263_userfw.py"), eng)
+    copy_shared(unified)
 
 
 def stage_smartalk(unified):
-    """the SmarTalk's driver and engine, with S_TALK.EXE and its notice; False (nothing staged) without it"""
+    """the SmarTalk's driver and folder, with S_TALK.EXE and its notice; False (nothing staged) without it"""
     if not os.path.isfile(ST_FILE):
         print("note: no %s: the SmarTalk is not staged" % os.path.relpath(ST_FILE, REPO))
         return False
     shutil.copy2(os.path.join(HERE, "smartalk", "synthDrivers", "smartalk.py"), unified)
     eng = os.path.join(unified, "_ssi263_smartalk")
     os.makedirs(eng)
-    copy_native_binding(eng)
+    copy_shared(unified)
     shutil.copy2(ST_FILE, eng)
     lic = os.path.join(eng, "licenses")
     os.makedirs(lic, exist_ok=True)
@@ -127,7 +128,7 @@ def stage_mockingboard(unified):
     shutil.copy2(os.path.join(HERE, "mockingboard", "synthDrivers", "mockingboard.py"), unified)
     eng = os.path.join(unified, "_ssi263_mockingboard")
     os.makedirs(eng)
-    copy_native_binding(eng)
+    copy_shared(unified)
     lic = os.path.join(eng, "licenses")
     os.makedirs(lic, exist_ok=True)
     fake = os.path.join(REPO, "src", "csrc", "cpu", "fake6502")
@@ -147,6 +148,11 @@ def stage_mockingboard(unified):
 
 
 U = "synthDrivers/_ssi263_unified/"
+S = U + SHARED + "/"
+# Where the add-on may hold a file's content more than once, by the start of its archive name: NVDA's own locale
+# folders only -- it reads a symbols file per language, and two languages' may be the same (English's and Spanish's
+# symbols-stackedq.dic are).  (An empty file is not a copy of anything.)
+TWICE_ALLOWED = ("locale/",)
 ST_SHA256 = "6cef7bc467959960505bfd771d07f387b7bdfad25bad2b51801ae56bb8d78e6c"
 # VEST.COM with its card's serial replaced by 99999999 (SP_NOTICE): the only copy an add-on may carry -- one built with
 # anyone's own copy fails its archive check
@@ -182,29 +188,30 @@ def expected_files():
     }
     for n in ("u2.BIN", "u3.BIN", "u4.BIN"):
         out[U + "_ssi263_accent/accent-sa/" + n] = os.path.join(fw, "aicom-accent-sa", n)
-    units = ["speakout", "accent", "mockingboard"]
     if os.path.isfile(ST_FILE):              # the SmarTalk, staged when its S_TALK.EXE is here (stage_smartalk)
-        units.append("smartalk")
         out[U + "smartalk.py"] = os.path.join(HERE, "smartalk", "synthDrivers", "smartalk.py")
         out[U + "_ssi263_smartalk/S_TALK.EXE"] = ST_SHA256
         out[U + "_ssi263_smartalk/licenses/SmarTalk-software-notice.txt"] = None
     if os.path.isfile(SP_FILE):              # the SynPhonix, staged when its VEST.COM is here (stage_synphonix)
-        units.append("synphonix")
         out[U + "synphonix.py"] = os.path.join(HERE, "synphonix", "synthDrivers", "synphonix.py")
         out[U + "_ssi263_synphonix/VEST.COM"] = SP_SHA256
         out[U + "_ssi263_synphonix/licenses/SynPhonix-software-notice.txt"] = None
-    units.append("supervoice")               # always, its program never (stage_supervoice)
+    # the Super Voice: its driver always, its program never (stage_supervoice)
     out[U + "supervoice.py"] = os.path.join(HERE, "supervoice", "synthDrivers", "supervoice.py")
-    out[U + "_ssi263_supervoice/ssi263_userfw.py"] = os.path.join(HERE, "shared", "ssi263_userfw.py")
-    for unit in units:
-        for n in ("ssi263speech.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py", "ssi263_unit.py"):
-            out[U + "_ssi263_%s/%s" % (unit, n)] = os.path.join(HERE, "shared", n)
-    # (the base every unit's driver is made from: the Braille Lite's too)
-    out[U + "_ssi263_blazie/ssi263_unit.py"] = os.path.join(HERE, "shared", "ssi263_unit.py")
-    for unit in ["blazie"] + units:
-        for arch in ("x64", "x86"):
-            out[U + "_ssi263_%s/bin/%s/ssi263speech.dll" % (unit, arch)] = os.path.join(
-                REPO, "build", "win", arch, "ssi263speech.dll")
+    # what every unit's driver uses, once (0.9.8): the shared modules and the library for both architectures
+    # (named here and not taken from build_common's list: a module dropped from that list must be missed here)
+    for n in ("ssi263speech.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py", "ssi263_unit.py",
+              "ssi263_numwords.py", "ssi263_userfw.py"):
+        out[S + n] = os.path.join(HERE, "shared", n)
+    for arch in ("x64", "x86"):
+        out[S + "bin/%s/ssi263speech.dll" % arch] = os.path.join(REPO, "build", "win", arch, "ssi263speech.dll")
+    # ... with the notices of what is linked into the library: ours, Casso's, and each MAME core's licence and pin
+    out[S + "licenses/LICENSE-MIT.txt"] = os.path.join(REPO, "LICENSE")
+    out[S + "licenses/LICENSE-Casso-MIT.txt"] = os.path.join(REPO, "third_party", "casso", "LICENSE")
+    for core in ("z180", "nec", "i86", "i8085", "m6809"):
+        src = os.path.join(REPO, "src", "csrc", "cpu", "mame_" + core)
+        out[S + "licenses/LICENSE-%s-BSD-3-Clause.txt" % core] = os.path.join(src, "LICENSE-BSD-3-Clause.txt")
+        out[S + "licenses/MAME-%s-provenance.txt" % core] = os.path.join(src, "PINNED.txt")
     for name, src in BLAZIE_UNITS:           # Spanish, German, Italian, Slovak: required in a release
         out[U + "_ssi263_blazie/" + name] = os.path.join(fw, "blazie", *src.split("/"))
     plugin = os.path.join(HERE, "ssi263", "globalPlugins", "ssi263Speech")
@@ -234,6 +241,18 @@ def verify_archive(path):
             if not ok:
                 problems.append("differs from its source: %s" % arc)
         problems += ["a disk image: %s" % n for n in names if n.lower().endswith(DISK_IMAGES)]
+        # nothing twice (0.9.8; up to 0.9.6 every unit's folder held its own copy of the library, the binding and the
+        # shared modules: seven of each, 12 MB of the unpacked add-on).  By content, whatever the copies are named.
+        listed = z.namelist()
+        problems += ["an archive name twice: %s" % n for n in sorted(names) if listed.count(n) > 1]
+        seen = {}
+        for n in sorted(names):
+            data = z.read(n)
+            if n.endswith("/") or not data or n.startswith(TWICE_ALLOWED):
+                continue
+            first = seen.setdefault(hashlib.sha256(data).hexdigest(), n)
+            if first != n:
+                problems.append("a second copy of %s: %s" % (first, n))
         # the Super Voice's program: each user downloads or imports it (voices.h SSV_USER_DATA), by name and content
         problems += ["the Super Voice's program, which no package carries: %s" % n for n in names
                      if os.path.basename(n).upper() == "SUPERTOK.BIN"
@@ -270,6 +289,8 @@ def main():
         for name in os.listdir(src):
             if name == "__pycache__":
                 continue
+            if name == SHARED and os.path.isdir(os.path.join(unified, SHARED)):
+                continue                     # each unit's stage has the shared folder: the add-on has it once
             p = os.path.join(src, name)
             (shutil.copytree if os.path.isdir(p) else shutil.copy2)(
                 p, os.path.join(unified, name), **({"ignore": shutil.ignore_patterns("__pycache__")}

@@ -15,12 +15,16 @@
 | `globalPlugins/ssi263Speech/ring.py` | The settings ring's change also written to the firmware's own key. |
 | `globalPlugins/ssi263Speech/data.py` | **SSI-263 speech data** (Tools menu, and a button on the settings page), the shape of outSPOKEN's and Panthera's data dialogs: every firmware type and whether its files are here; for the Super Voice, which no package carries, **Download the Super Voice** (by hand only, asked first) and **Import a file**, on a worker thread, and **Open the folder**. Never on a secure screen. |
 
-The units are the 0.7 add-ons' drivers, moved whole by the build into `synthDrivers/_ssi263_unified`. What they did
+The units are the 0.7 add-ons' drivers, moved by the build into `synthDrivers/_ssi263_unified`. What they did
 alike (the player, the common settings, speak and cancel, the worker of a unit that is one object of the library) is
 written once, in `nvda/shared/ssi263_unit.py`, and each driver is made from its classes and keeps what is its unit's
-own; they speak as before, sample for sample:
+own; they speak as before, sample for sample.
 
-| Unit | Its driver (source) | Its engine package |
+What every unit uses is in the add-on once, in `_ssi263_unified/_ssi263_shared`: the shared modules
+(`nvda/shared`), `ssi263speech.dll` for both architectures, and the notices of what is linked into it. A unit's own
+folder holds only what is that unit's (0.9.8; up to 0.9.6 each folder had its own copy of all of it):
+
+| Unit | Its driver (source) | Its own folder |
 |---|---|---|
 | Braille Lite 2000 (en, es) | `nvda/blazie/synthDrivers/blazie.py` | `_ssi263_blazie` (`build_blazie.py`) |
 | Speak-Out | `nvda/speakout/synthDrivers/speakout.py` | `_ssi263_speakout` (`build_speakout.py`) |
@@ -28,7 +32,7 @@ own; they speak as before, sample for sample:
 | Mockingboard | `nvda/mockingboard/synthDrivers/mockingboard.py` | `_ssi263_mockingboard` (`build_ssi263.py`; only with its firmware file) |
 | SmarTalk | `nvda/smartalk/synthDrivers/smartalk.py` | `_ssi263_smartalk` (`build_ssi263.py`; only with its S_TALK.EXE) |
 | Artic SynPhonix | `nvda/synphonix/synthDrivers/synphonix.py` | `_ssi263_synphonix` (`build_ssi263.py`; only with its VEST.COM, the copy with the serial replaced) |
-| Speech Systems Super Voice | `nvda/supervoice/synthDrivers/supervoice.py` | `_ssi263_supervoice` (`build_ssi263.py`; always, never with its program: `ssi263_userfw.py` finds the user's in NVDA's configuration folder) |
+| Speech Systems Super Voice | `nvda/supervoice/synthDrivers/supervoice.py` | none (`build_ssi263.py`; its driver always, never its program: `ssi263_userfw.py` finds the user's in NVDA's configuration folder) |
 
 Each unit's `notifySynth` is set to this driver, so NVDA's speech manager accepts its index and done notifications.
 

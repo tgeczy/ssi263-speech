@@ -27,18 +27,18 @@ import os
 from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting
 
 _HERE = os.path.dirname(__file__)
-_ENGINE_DIR = os.path.join(_HERE, "_ssi263_supervoice")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")     # (no folder of its own: the add-on never carries its program)
 
 # the engine is this add-on's own package, imported relatively and never through sys.path (speakout.py)
-from ._ssi263_supervoice import ssi263_rates as rates
-from ._ssi263_supervoice import ssi263_userfw as userfw
-from ._ssi263_supervoice.ssi263speech import SuperVoiceC, dll_path
-from ._ssi263_supervoice.ssi263_unit import TextBoxDriver
-from ._ssi263_supervoice.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
+from ._ssi263_shared import ssi263_rates as rates
+from ._ssi263_shared import ssi263_userfw as userfw
+from ._ssi263_shared.ssi263speech import SuperVoiceC, dll_path
+from ._ssi263_shared.ssi263_unit import TextBoxDriver
+from ._ssi263_shared.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
 
 PART = 200                                # the characters the voice takes as one part (sv_voice.h's SVV_PART)
 
-DLL = dll_path(_ENGINE_DIR)
+DLL = dll_path(_SHARED_DIR)
 VOICES = (("supertok", "Speech Systems Super Voice", userfw.supervoice_path),)   # the file's place: asked each time
 
 

@@ -23,8 +23,9 @@ _set_x is never called, with no error.  nvda/tools/unit_settings.py holds every 
 
 The tests' controls are class attributes (FLOW, CANCEL_FIRST, OWN_MARKS): a test sets them on the unit's SynthDriver.
 
-The builders copy this file into each unit's engine package with the other shared ones (README.md), so it imports
-them relatively, and NVDA, which lists no module below a name starting with "_", never takes it for a synthesizer.
+The builders put this file once into the add-on, in synthDrivers/_ssi263_unified/_ssi263_shared with the other shared
+ones and the library (README.md; up to 0.9.6 each unit's folder held its own copy), so it imports them relatively,
+and NVDA, which lists no module below a name starting with "_", never takes it for a synthesizer.
 """
 
 import os

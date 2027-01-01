@@ -21,7 +21,7 @@ live only in fw_<type>_<setting>; the plain keys are never read (Astra, Reply 16
                       and speaking, the new one stopped (Reply 163, 4)
     choices           every setting a unit's driver lists choices for (its available<Id>s) has that list on THIS
                       driver, where NVDA's settings panel reads it: a missing one is an AttributeError there and no
-                      panel at all ("Lift line starts" as a list, 0.9.7 before its release; Tomi's traceback)
+                      panel at all ("Lift line starts" as a list, 0.9.8 before its release; Tomi's traceback)
     old_switch        "Lift line starts" saved by the switch of up to 0.9.6 -- a boolean, which NVDA hands back as
                       text once the setting is a list -- loads as Predictive when it was on, Off when it was off
     settings_list     the settings follow the type (the Braille Lite's whine, not the Speak-Out's)

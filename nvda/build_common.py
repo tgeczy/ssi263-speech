@@ -109,26 +109,36 @@ def build_native_voices():
         _built_boards.add("native-voices")
 
 
-def copy_native_voices(eng):
-    """The unified library and all linked CPU notices, with both architectures checked."""
+# What every unit's driver uses, ONCE beside the units' own folders (0.9.8): nvda/shared's modules, the library for
+# both architectures and the notices of what is linked into it.  Up to 0.9.6 each unit's folder held its own copy of
+# all of it -- seven of each file in the add-on, and seven instances of the library in NVDA.  A unit's folder now
+# holds only what is that unit's: its firmware and their notices (and the Braille Lite's own engine).
+SHARED = "_ssi263_shared"
+SHARED_MODULES = ("ssi263speech.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py", "ssi263_unit.py",
+                  "ssi263_numwords.py", "ssi263_userfw.py")
+
+
+def copy_shared(synth_drivers):
+    """synthDrivers/_ssi263_shared, staged once (a second call finds it there): the shared modules, the unified
+    library with both architectures checked, and all linked CPU notices.  Returns the folder."""
+    shared = os.path.join(synth_drivers, SHARED)
+    if os.path.isdir(shared):
+        return shared
     build_native_voices()
     check_core(os.path.join(REPO, "src"), unified=True)
+    os.makedirs(shared)
+    with open(os.path.join(shared, "__init__.py"), "w", encoding="utf-8") as f:
+        f.write('"""What every unit\'s driver uses, once: NVDA\'s side of a unit, the binding and the library."""\n')
+    for name in SHARED_MODULES:
+        shutil.copy2(os.path.join(REPO, "nvda", "shared", name), shared)
     for arch in ("x64", "x86"):
-        dest = os.path.join(eng, "bin", arch)
+        dest = os.path.join(shared, "bin", arch)
         os.makedirs(dest, exist_ok=True)
         dll = os.path.join(REPO, "build", "win", arch, "ssi263speech.dll")
         check_native(dll, arch)
         shutil.copy2(dll, dest)
-    copy_mame_notices(eng, "z180", "nec", "i86", "i8085", "m6809")     # (the 6809: the Super Voice, 0.9.5)
-
-
-def copy_native_binding(eng):
-    """The Speak-Out/Accent ctypes layer; no research engine or Python firmware host."""
-    copy_native_voices(eng)
-    with open(os.path.join(eng, "__init__.py"), "w", encoding="utf-8") as f:
-        f.write('"""Private native voice bindings for this add-on."""\n')
-    for name in ("ssi263speech.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py", "ssi263_unit.py"):
-        shutil.copy2(os.path.join(REPO, "nvda", "shared", name), eng)
+    copy_mame_notices(shared, "z180", "nec", "i86", "i8085", "m6809")     # (the 6809: the Super Voice, 0.9.5)
+    return shared
 
 
 def build_board(script):
@@ -176,7 +186,7 @@ def copy_engine(engine, eng):
     # a package of its own (synthDrivers._ssi263_<name>): the driver imports the engine
     # relatively, so two add-ons, or two versions, never share one `ssi263` module
     with open(os.path.join(eng, "__init__.py"), "w", encoding="utf-8") as f:
-        f.write('"""This add-on\'s own copy of the SSI-263 engine; its driver imports it relatively."""\n')
+        f.write('"""The Braille Lite\'s own engine and host; its driver imports them relatively."""\n')
     shutil.copytree(os.path.join(engine, "data"), os.path.join(eng, "data"), ignore=IGN)
     for arch in ("x64", "x86"):
         check_native(os.path.join(eng, "ssi263", "_bin", arch, "ssi263.dll"), arch)

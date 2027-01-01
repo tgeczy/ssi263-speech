@@ -23,23 +23,24 @@ from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting
 
 _HERE = os.path.dirname(__file__)
 _ENGINE_DIR = os.path.join(_HERE, "_ssi263_speakout")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")
 
 # The engine is this add-on's own package, imported relatively and never through sys.path:
 # the other add-ons ship modules of the same names, and one process has one module per name.
-from ._ssi263_speakout import ssi263_rates as rates
-from ._ssi263_speakout.ssi263speech import SpeakOutC, dll_path
+from ._ssi263_shared import ssi263_rates as rates
+from ._ssi263_shared.ssi263speech import SpeakOutC, dll_path
 try:
-    from ._ssi263_speakout.ssi263speech import SoundingBoardC
+    from ._ssi263_shared.ssi263speech import SoundingBoardC
 except ImportError:                       # an engine from before 0.8.5
     SoundingBoardC = None
-from ._ssi263_speakout.ssi263_unit import BoxDriver, nothing as _nothing
-from ._ssi263_speakout.ssi263_unit import _flow, _first      # noqa: F401 (the tests reach the feed module here)
+from ._ssi263_shared.ssi263_unit import BoxDriver, nothing as _nothing
+from ._ssi263_shared.ssi263_unit import _flow, _first      # noqa: F401 (the tests reach the feed module here)
 
 FIRMWARE = os.path.join(_ENGINE_DIR, "SPEAKOUT.HEX")
 # GW Micro's Sounding Board (0.8.5): the card's DOS drivers beside the Speak-Out's HEX, the same front end -- a second
 # voice of this driver when both are there
 SOUNDINGBOARD = (os.path.join(_ENGINE_DIR, "SBLOAD.COM"), os.path.join(_ENGINE_DIR, "SB.COM"))
-DLL = dll_path(_ENGINE_DIR)
+DLL = dll_path(_SHARED_DIR)
 TONES = "abcdefghijklmnopqrstuvwxyz"
 
 

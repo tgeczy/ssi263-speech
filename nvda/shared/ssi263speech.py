@@ -42,7 +42,7 @@ class _Reach(ctypes.Structure):                        # ... and its ssv_reach
 
 
 def dll_path(engine_dir):
-    """The library for this Python's bitness, in an add-on's engine folder: bin/x64 or bin/x86."""
+    """The library for this Python's bitness, in the add-on's shared folder (_ssi263_shared): bin/x64 or bin/x86."""
     return os.path.join(engine_dir, "bin", ARCH, "ssi263speech.dll")
 
 

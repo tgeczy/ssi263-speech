@@ -3,7 +3,7 @@ Runtime code is MIT + BSD; firmware has its own terms."""
 import os
 import shutil
 import sys
-from build_common import BLAZIE_UNITS, read_manifest, check_native, copy_engine, copy_native_voices, build_board, rm
+from build_common import BLAZIE_UNITS, read_manifest, check_native, copy_engine, copy_shared, build_board, rm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFEST, _ = read_manifest(os.path.join(HERE, "blazie"))
@@ -30,12 +30,10 @@ def main():
                      ("blazie_idle.py", "blazie_idle.py")):
         shutil.copy2(os.path.join(ENGINE, "hosts", src), os.path.join(eng, dst))
     native = os.path.join(HERE, "dist", "blazie-lib")
-    copy_native_voices(eng)
+    copy_shared(sd)                          # the library, the shared modules and the notices, beside the unit's folder
     exe = os.path.join(native, "bl_live_mame.exe")
     check_native(exe, "x86")
     shutil.copy2(exe, os.path.join(eng, "bns_live.exe"))
-    for name in ("ssi263_numwords.py", "ssi263_rates.py", "ssi263_flow.py", "ssi263_feed.py", "ssi263_unit.py"):
-        shutil.copy2(os.path.join(HERE, "shared", name), eng)
     shutil.copy2(FIRMWARE, eng)
     shutil.copy2(STATE, eng)
     for name, src in BLAZIE_UNITS:           # the other languages' units, each when its files are here

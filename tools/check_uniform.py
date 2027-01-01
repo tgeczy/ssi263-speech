@@ -517,7 +517,7 @@ def android(voices, p):
     for feat, const, kt_field, c_field in (("run-ahead", "RUN_AHEAD", "runAhead", "run_ahead"),
                                            ("numbers", "NUMBERS", "numbers", "numbers"),
                                            ("line-lift", "LINE_LIFT", "lineLift", "line_lift")):
-        # (the line-start lift is three choices since 0.9.7 -- Off, Predictive, Always -- and anything but Off is on)
+        # (the line-start lift is three choices since 0.9.8 -- Off, Predictive, Always -- and anything but Off is on)
         widget, sent = (("choice", "bit(s.%s != LineLift.OFF)") if feat == "line-lift" else ("checkBox", "bit(s.%s)"))
         chain = [bool(re.search(r"ui\.%s\([^\n]*\n?\s*put\(SsiSettings\.%s\b" % (widget, const), settings)),
                  sent % kt_field in engine_kt,

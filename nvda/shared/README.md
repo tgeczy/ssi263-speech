@@ -1,14 +1,22 @@
 # nvda/shared: what the add-on's drivers have in common
 
-Each driver imports these from its own engine package, never by a shared name: the builders copy them into every
-unit's `_ssi263_<unit>` folder (`../build_common.py`, `../build_blazie.py`, `../build_ssi263.py`), because one NVDA
-process has one module per name and other add-ons ship modules of the same names.
+The add-on holds these **once**, in `synthDrivers/_ssi263_unified/_ssi263_shared`, with the library
+(`bin/x64` and `bin/x86`) and the notices of what is linked into it (`../build_common.py` `copy_shared`). Every unit's
+driver imports them from there relatively (`from ._ssi263_shared import ...`), never by a bare name: one NVDA process
+has one module per name, and other add-ons ship modules of the same names.
+
+Up to 0.9.6 the builders copied all of it into every unit's own `_ssi263_<unit>` folder, from the time each unit was
+an add-on of its own: seven copies of each module and of the library in the add-on (more than half its download),
+and seven loaded libraries in NVDA. The add-on's archive check now refuses any file's content a second time
+(`../build_ssi263.py` `verify_archive`; `../tools/addon_archive_test.py`), and `../tools/shared_library_test.py` holds
+units alive together in the one library to what each says alone. A unit's own folder holds only what is that unit's:
+its firmware and their notices, and the Braille Lite's engine and host.
 
 | File | What it is for |
 |---|---|
 | `ssi263_unit.py` | NVDA's side of a unit's driver, once: the base classes the seven drivers are made from. `UnitDriver` holds what all seven did word for word (the player, pause and terminate, the rate, pitch, volume, join-phrases and sample-rate settings, an index handed on, the indexes a fault left owed), and speak and cancel as five have them (the Braille Lite's are its own, the Accent's speak too). `BoxDriver` adds the worker of a unit that is one object of the library (the Speak-Out and the four below). `TextBoxDriver` adds how a text is said to a box that takes it whole, so the Mockingboard, SmarTalk, SynPhonix and Super Voice drivers only declare their box, voices and settings. They are real NVDA driver classes, not mixins: NVDA makes a setting's property from `_get_x` / `_set_x` in a class's own body when the class is created, so a driver that changes one of a pair writes both (the file's header; `../tools/unit_settings.py` holds every setting of every unit to it). The tests' controls every unit has (`FLOW`, `CANCEL_FIRST`, `OWN_MARKS`) are class attributes here. |
 | `ssi263speech.py` | The units in `ssi263speech.dll` for their drivers (ctypes): the Speak-Out and Sounding Board, the two Accents, the Mockingboard, the SmarTalk, the SynPhonix, the Super Voice. One class per unit; and `supervoice_firmware`, the library's own reader of the Super Voice's program off its disk. |
-| `ssi263_userfw.py` | Firmware the user brings for a voice no package carries (the Super Voice): its folder in NVDA's configuration folder (read on every call, so a portable copy finds its own), its disk downloaded by hand from its two pinned sources, a file imported, only the program kept. Copied into the Super Voice's engine alone. `../tools/userdata_test.py` holds it, with its controls. |
+| `ssi263_userfw.py` | Firmware the user brings for a voice no package carries (the Super Voice): its folder in NVDA's configuration folder (read on every call, so a portable copy finds its own), its disk downloaded by hand from its two pinned sources, a file imported, only the program kept. `../tools/userdata_test.py` holds it, with its controls. |
 | `ssi263_rates.py` | The output sample rates the drivers offer, and why those three. |
 | `ssi263_numwords.py` | Numbers as words, for the Braille Lite driver's "Custom number processing". |
 | `ssi263_flow.py` | Say all's lines as one line to the unit (`play_own`: on a unit that reports its own index marks, each index at its sample). NVDA sends lines that end no sentence as one utterance with an index before each; given to a unit one by one, each was spoken as a sentence of its own ("it pauses after every line"). With "Join phrases" on, texts with only indexes between them go to the unit as one line. The Braille Lite's driver places each index by the unit's own index marks (Ctrl-F, echoed when speech reaches it); the other drivers estimate it for now, as the index's share of the line, good to a word or so. The Accents and the Sounding Board have index marks too; the module's header says which, and that they are not used yet. `../tools/say_all_flow.py` holds every driver to it. |

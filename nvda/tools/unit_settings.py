@@ -202,7 +202,12 @@ def unit(name):
         cls = type(cls)("SynthDriver", (cls,), {"_get_rate": lambda self: self._rate})
     elif BREAK == "mixin":
         # the second, as it leaves a class: the volume's accessors there, ordinary methods, and no property of them
-        delattr(owner(cls, "volume"), "volume")
+        # (the units' drivers are made from ONE UnitDriver since 0.9.8, the add-on holding ssi263_unit.py once: where
+        # an earlier unit's turn here has taken the property off that class, it is off for this unit too)
+        for c in cls.__mro__:
+            if "volume" in vars(c):
+                delattr(c, "volume")
+                break
     ids = [s.id for s in cls.supportedSettings]
     for sid in ids:                              # (needs no firmware: the class alone)
         made = inspect.getattr_static(cls, sid, None)

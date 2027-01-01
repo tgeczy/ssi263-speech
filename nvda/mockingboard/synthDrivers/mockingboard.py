@@ -21,18 +21,19 @@ from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting
 
 _HERE = os.path.dirname(__file__)
 _ENGINE_DIR = os.path.join(_HERE, "_ssi263_mockingboard")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")
 
 # the engine is this add-on's own package, imported relatively and never through sys.path (speakout.py)
-from ._ssi263_mockingboard import ssi263_rates as rates
-from ._ssi263_mockingboard.ssi263speech import MockingboardC, dll_path
-from ._ssi263_mockingboard.ssi263_unit import TextBoxDriver
-from ._ssi263_mockingboard.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
+from ._ssi263_shared import ssi263_rates as rates
+from ._ssi263_shared.ssi263speech import MockingboardC, dll_path
+from ._ssi263_shared.ssi263_unit import TextBoxDriver
+from ._ssi263_shared.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
 
 PART = 120                                # the characters the voice takes as one part (mb_voice.h's MBV_PART)
 
 FIRMWARE = os.path.join(_ENGINE_DIR, "mockingboard-tts-1.1.bin")
 FIRMWARE_EARLY = os.path.join(_ENGINE_DIR, "mockingboard-tts-early.bin")   # Mockingboard disk 1's (0.8)
-DLL = dll_path(_ENGINE_DIR)
+DLL = dll_path(_SHARED_DIR)
 # voice id: (its name, its firmware file) -- the two versions of Sweet Micro's text-to-speech, each its own rules
 VOICES = (("mockingboard", "Mockingboard", FIRMWARE), ("early", "Mockingboard, early", FIRMWARE_EARLY))
 

@@ -27,7 +27,7 @@ TITLE = "SSI-263 speech data"
 def _engine():
     """(ssi263_userfw, the library's path, the unified driver's module) from the installed add-on"""
     from synthDrivers import ssi263
-    from synthDrivers._ssi263_unified._ssi263_supervoice import ssi263_userfw, ssi263speech
+    from synthDrivers._ssi263_unified._ssi263_shared import ssi263_userfw, ssi263speech
     return ssi263_userfw, ssi263speech.dll_path(os.path.dirname(ssi263speech.__file__)), ssi263, ssi263speech
 
 

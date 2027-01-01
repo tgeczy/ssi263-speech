@@ -34,13 +34,14 @@ import speech.commands
 
 _HERE = os.path.dirname(__file__)
 _ENGINE_DIR = os.path.join(_HERE, "_ssi263_accent")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")
 
 # The engine is this add-on's own package, imported relatively and never through sys.path:
 # the other add-ons ship modules of the same names.
-from ._ssi263_accent import ssi263_rates as rates
-from ._ssi263_accent.ssi263speech import AccentMiniC, AccentPCC, dll_path
-from ._ssi263_accent.ssi263_unit import UnitDriver, BREAK as _BREAK, joined as _joined, nothing as _nothing
-from ._ssi263_accent.ssi263_unit import _flow, _first      # noqa: F401 (the tests reach the feed module here)
+from ._ssi263_shared import ssi263_rates as rates
+from ._ssi263_shared.ssi263speech import AccentMiniC, AccentPCC, dll_path
+from ._ssi263_shared.ssi263_unit import UnitDriver, BREAK as _BREAK, joined as _joined, nothing as _nothing
+from ._ssi263_shared.ssi263_unit import _flow, _first      # noqa: F401 (the tests reach the feed module here)
 
 # Developer switch: True writes a step-by-step "Accent:" trace to NVDA's log (at debug level)
 # and starts a thread that reports a stuck worker.  Off for everyone else; not a setting.
@@ -48,7 +49,7 @@ DEBUG_LOG = False
 
 DRIVER = os.path.join(_ENGINE_DIR, "SPKEMS.DVC")
 SA_ROMS = os.path.join(_ENGINE_DIR, "accent-sa")      # u2.BIN u3.BIN u4.BIN
-DLL = dll_path(_ENGINE_DIR)
+DLL = dll_path(_SHARED_DIR)
 VOICES = (("mini", "Accent-mini"), ("sa", "Accent-PC"))
 
 

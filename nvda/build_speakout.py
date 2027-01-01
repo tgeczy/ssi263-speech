@@ -5,7 +5,7 @@ Runtime code is MIT + BSD; firmware remains private and separately licensed.
 import os
 import shutil
 import sys
-from build_common import read_manifest, copy_native_binding, rm
+from build_common import read_manifest, copy_shared, rm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFEST, _ = read_manifest(os.path.join(HERE, "speakout"))
@@ -25,7 +25,7 @@ def main():
     eng = os.path.join(sd, "_ssi263_speakout")
     os.makedirs(eng)
     shutil.copy2(os.path.join(HERE, "speakout", "synthDrivers", "speakout.py"), sd)
-    copy_native_binding(eng)
+    copy_shared(sd)                          # the binding and the library, beside the unit's folder (its firmware)
     shutil.copy2(FIRMWARE, eng)
     # GW Micro's Sounding Board (0.8.5): its two DOS drivers, when the local firmware folder has them -- the driver's
     # second voice; a release of the unified add-on requires them (build_ssi263.py), as it carries SPEAKOUT.HEX

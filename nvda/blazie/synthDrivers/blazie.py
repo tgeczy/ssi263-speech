@@ -30,23 +30,24 @@ import speech.commands
 
 _HERE = os.path.dirname(__file__)
 _ENGINE_DIR = os.path.join(_HERE, "_ssi263_blazie")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")
 
 # The engine is this add-on's own package, imported relatively and never through sys.path:
 # the Speak-Out add-on ships an `ssi263` too, and one process has one module per name.
 from ._ssi263_blazie.blazie_host import Blazie
-from ._ssi263_blazie import ssi263_numwords as numwords
-from ._ssi263_blazie import ssi263_rates as rates
+from ._ssi263_shared import ssi263_numwords as numwords
+from ._ssi263_shared import ssi263_rates as rates
 from ._ssi263_blazie import blazie_idle
 from ._ssi263_blazie.ssi263.native import SSI263C      # the chip in C
 from ._ssi263_blazie.native_blazie import NativeBlazie
-from ._ssi263_blazie.ssi263_unit import UnitDriver, BREAK as _BREAK, BREAKS as _BREAKS, joined as _joined
-from ._ssi263_blazie.ssi263_unit import nothing as _nothing
+from ._ssi263_shared.ssi263_unit import UnitDriver, BREAK as _BREAK, BREAKS as _BREAKS, joined as _joined
+from ._ssi263_shared.ssi263_unit import nothing as _nothing
 try:
-    from ._ssi263_blazie import ssi263_flow as _flow        # say all's lines as one line to the unit
+    from ._ssi263_shared import ssi263_flow as _flow        # say all's lines as one line to the unit
 except ImportError:                       # an engine from before it: each text a line of its own
     _flow = None
 try:
-    from ._ssi263_blazie import ssi263_feed as _first     # an utterance's first feed is never a sliver
+    from ._ssi263_shared import ssi263_feed as _first     # an utterance's first feed is never a sliver
 except ImportError:                       # an engine from before it
     _first = None
 # (FLOW, CANCEL_FIRST and OWN_MARKS, the tests' controls every unit has, are ssi263_unit.py's, on the class)
@@ -103,7 +104,7 @@ EXE = os.path.join(_ENGINE_DIR, "bns_live.exe")
 # 0.7: the unit in-process (bl.dll: the Z180, the board and the host lockstep in C, for this Python's bitness):
 # no child process and no pipe. SSI263_BLAZIE_PIPE=1 explicitly selects the MAME
 # pipe reference for development comparisons; a native failure never selects it silently.
-DLL = os.path.join(_ENGINE_DIR, "bin", "x64" if sys.maxsize > 2 ** 32 else "x86", "ssi263speech.dll")
+DLL = os.path.join(_SHARED_DIR, "bin", "x64" if sys.maxsize > 2 ** 32 else "x86", "ssi263speech.dll")
 FIRMWARE = os.path.join(_ENGINE_DIR, "BL2ENG.BNS")
 STATE = os.path.join(_ENGINE_DIR, "bl2_2003_warm.state")
 # The Spanish Braille Lite 2000 (ONCE's BL2SPA.BNS) from a full-reset snapshot; optional: the voice is offered only

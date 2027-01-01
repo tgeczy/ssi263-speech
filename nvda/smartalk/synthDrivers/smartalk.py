@@ -23,17 +23,18 @@ from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting
 
 _HERE = os.path.dirname(__file__)
 _ENGINE_DIR = os.path.join(_HERE, "_ssi263_smartalk")
+_SHARED_DIR = os.path.join(_HERE, "_ssi263_shared")
 
 # the engine is this add-on's own package, imported relatively and never through sys.path (speakout.py)
-from ._ssi263_smartalk import ssi263_rates as rates
-from ._ssi263_smartalk.ssi263speech import SmarTalkC, dll_path
-from ._ssi263_smartalk.ssi263_unit import TextBoxDriver
-from ._ssi263_smartalk.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
+from ._ssi263_shared import ssi263_rates as rates
+from ._ssi263_shared.ssi263speech import SmarTalkC, dll_path
+from ._ssi263_shared.ssi263_unit import TextBoxDriver
+from ._ssi263_shared.ssi263_unit import _first      # noqa: F401 (the tests reach the feed module here)
 
 PART = 160                                # the characters the voice takes as one part (st_voice.h's STV_PART)
 
 FIRMWARE = os.path.join(_ENGINE_DIR, "S_TALK.EXE")
-DLL = dll_path(_ENGINE_DIR)
+DLL = dll_path(_SHARED_DIR)
 VOICES = (("smartalk", "SmarTalk", FIRMWARE),)
 TONES = "abcdefghijklmnopqrstuvwxyz"
 

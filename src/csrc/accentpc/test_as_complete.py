@@ -58,7 +58,7 @@ def library():
     if os.environ.get("SSI263_LIB") and not os.environ["SSI263_LIB"].endswith("ssi263.dll"):
         return os.environ["SSI263_LIB"]
     arch = "x64" if struct.calcsize("P") == 8 else "x86"
-    return os.path.join(REPO, "nvda", "dist", "accent-build", "synthDrivers", "_ssi263_accent", "bin", arch,
+    return os.path.join(REPO, "nvda", "dist", "accent-build", "synthDrivers", "_ssi263_shared", "bin", arch,
                         "ssi263speech.dll")
 
 

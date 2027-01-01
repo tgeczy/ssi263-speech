@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """NVDA synthesizer driver: Votrax SC-02 / SSI-263 (emulated) -- every unit of this project in one driver (0.8).
 
-The units are the 0.7 add-ons' own drivers, unchanged, in this add-on's private package (synthDrivers/_ssi263_unified:
-blazie.py, speakout.py, accentmini.py, mockingboard.py, smartalk.py, synphonix.py and supervoice.py, each with its engine; NVDA lists no module whose
-name starts with "_").  This driver runs ONE of them at a time, chosen by the firmware type, and passes NVDA's speech,
+The units are the 0.7 add-ons' own drivers in this add-on's private package (synthDrivers/_ssi263_unified: blazie.py,
+speakout.py, accentmini.py, mockingboard.py, smartalk.py, synphonix.py and supervoice.py, each with its own folder
+for its firmware, and _ssi263_shared once for what they all use: the shared modules and the library; NVDA lists no
+module whose name starts with "_").  This driver runs ONE of them at a time, chosen by the firmware type, and passes NVDA's speech,
 settings and notifications through: what you hear is that driver's, byte for byte (nvda/tools/unified_driver_equiv.py).
 
 Settings (investigation/design-0.8-nvda-addon.md, its revisions after Astra's Reply 161, and Reply 163):
