@@ -202,13 +202,19 @@ if os.path.isdir(os.path.join(os.path.dirname(HERE), "dist", "ssi263-build", "sy
     CHECKS.append(check("0.8 driver settings: memory, order, Cancel, profiles, boot", [PY, "unified_settings_test.py"],
                         ok=lambda out: bool(re.search(r"^unified settings: all passed$", out, re.M))))
     for brk, marks in (("plain", [r"^FAIL ring_type_only ", r"^ok   profile_one_key ", r"^unified settings: 1 FAILED$"]),
-                       ("sametype", [r"^FAIL profile_one_key ", r"^ok   memory ", r"^unified settings: 6 FAILED$"]),
+                       # (seven: old_switch, a same-type value saved and loaded, fails with them since 0.9.7)
+                       ("sametype", [r"^FAIL profile_one_key ", r"^FAIL old_switch ", r"^ok   memory ",
+                                     r"^unified settings: 7 FAILED$"]),
                        ("cancel", [r"^FAIL cancel ", r"^ok   order ", r"^unified settings: 2 FAILED$"]),
                        ("ready", [r"^FAIL worker_boot ", r"^ok   boot_failure ", r"^unified settings: 1 FAILED$"]),
                        ("announce", [r"^FAIL ring_return ", r"^FAIL ring_startup ", r"^ok   ring_first_use ",
                                      r"^unified settings: 3 FAILED$"]),
                        # 0.8.5: 0.8's Braille 'n Speak 2000 type forgotten -- the Slovak user not moved
-                       ("moved", [r"^FAIL moved ", r"^ok   missing ", r"^unified settings: 1 FAILED$"])):
+                       ("moved", [r"^FAIL moved ", r"^ok   missing ", r"^unified settings: 1 FAILED$"]),
+                       # 0.9.7: "Lift line starts" became a list, and this driver had no list of its choices for
+                       # NVDA's settings panel to read (an AttributeError there, and no panel: Tomi's traceback)
+                       ("choices", [r"^FAIL choices .*braillelite2000's availableLinelifts", r"^ok   old_switch ",
+                                    r"^unified settings: 1 FAILED$"])):
         CHECKS.append(check("0.8 driver settings CONTROL (%s, must fail)" % brk, [PY, "unified_settings_test.py"],
                             env={"UNIFIED_SETTINGS_BREAK": brk}, expect_fail=True, fail_marks=marks))
     # the units' drivers are made from shared base classes (nvda/shared/ssi263_unit.py), and NVDA makes a setting's
@@ -866,12 +872,23 @@ if os.path.isfile(os.path.join(ENG, "BL2ENG.BNS")):
                             fail_marks=[r"^ok +rate 22050 ", r"^FAIL rate +8000 .*100\.0 percent of it at full scale",
                                         r"^low rate: 2 FAILED$"]))
     # ... and through the real driver: lifted after a cancel, into a pause and first, with the unit run ahead too;
-    # never queued or off
+    # never queued or off.  The setting's three choices (0.9.7: Off, Predictive, Always, as on Apple, Android and
+    # SAPI): on Always a queued line is lifted too, and the switch of up to 0.9.6 -- a boolean, as NVDA hands it back
+    # -- is Predictive when on.  The controls: Always taken for Predictive; the old boolean not read
     CHECKS.append(check("Blazie line-start lift through the driver", [PY, "line_lift_driver.py"]))
     CHECKS.append(check("Blazie line-start lift CONTROL (the request never reaches the unit, must fail)",
                         [PY, "line_lift_driver.py"], env={"LINE_LIFT_BREAK": "noarm"}, expect_fail=True,
                         fail_marks=[r"^FAIL first:", r"^FAIL cancel:", r"^FAIL pause:", r"^ok +queued:",
-                                    r"^FAIL ahead_pause:", r"^FAIL ahead_idle:", r"^line lift: 6 FAILED$"]))
+                                    r"^FAIL ahead_pause:", r"^FAIL ahead_idle:", r"^FAIL always_queued:",
+                                    r"^line lift: 7 FAILED$"]))
+    CHECKS.append(check("Blazie line-start lift CONTROL (Always taken for Predictive, must fail)",
+                        [PY, "line_lift_driver.py"], env={"LINE_LIFT_BREAK": "noalways"}, expect_fail=True,
+                        fail_marks=[r"^FAIL stored 'always' is predictive", r"^FAIL always_queued:",
+                                    r"^ok +queued:", r"^line lift: 2 FAILED$"]))
+    CHECKS.append(check("Blazie line-start lift CONTROL (the old switch's boolean not read, must fail)",
+                        [PY, "line_lift_driver.py"], env={"LINE_LIFT_BREAK": "nobool"}, expect_fail=True,
+                        fail_marks=[r"^FAIL stored True is off", r"^FAIL stored 'True' is off", r"^FAIL first:",
+                                    r"^ok +always_queued:", r"^line lift: 8 FAILED$"]))
 # Say all's lines (nvda/shared/ssi263_flow.py; a listener, 2026-11-19: "it pauses after every line"): texts with only
 # indexes between them go to the unit as ONE line and every index is reported near its place -- each driver through
 # NVDA's BreakCommand honoured: a second's break before "Hello." makes it a second longer, the second silent (#71:

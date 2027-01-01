@@ -19,6 +19,11 @@ live only in fw_<type>_<setting>; the plain keys are never read (Astra, Reply 16
     boot_failure      a unit whose constructor fails: the old one kept, still current
     worker_boot       a unit whose WORKER fails to boot its firmware: the switch refused, the old unit still current
                       and speaking, the new one stopped (Reply 163, 4)
+    choices           every setting a unit's driver lists choices for (its available<Id>s) has that list on THIS
+                      driver, where NVDA's settings panel reads it: a missing one is an AttributeError there and no
+                      panel at all ("Lift line starts" as a list, 0.9.7 before its release; Tomi's traceback)
+    old_switch        "Lift line starts" saved by the switch of up to 0.9.6 -- a boolean, which NVDA hands back as
+                      text once the setting is a list -- loads as Predictive when it was on, Off when it was off
     settings_list     the settings follow the type (the Braille Lite's whine, not the Speak-Out's)
     ring_first_use    no config and no ring: the ring is this driver's (NVDA's first-load changeVoice)
     ring_return       a saved SSI-263 chosen again while the ring is Eloquence's: the ring is this driver's, a change
@@ -34,6 +39,8 @@ live only in fw_<type>_<setting>; the plain keys are never read (Astra, Reply 16
     UNIFIED_SETTINGS_BREAK=announce  control: NVDA's changeVoice(self, None) after a load left out -- ring_return,
                                      ring_startup and ring_other_type must FAIL (ring_first_use is NVDA's own)
     UNIFIED_SETTINGS_BREAK=moved     control: the moved types forgotten (MOVED_TYPES empty) -- moved must FAIL
+    UNIFIED_SETTINGS_BREAK=choices   control: "Lift line starts" has no list on this driver, as it was -- choices
+                                     must FAIL
 
 Exit 0 when all pass; 1 otherwise.  Build first: nvda/build_ssi263.py.
 """
@@ -316,6 +323,10 @@ def main():
         W._announce = lambda self: None
     if BREAK == "moved":
         mod.MOVED_TYPES.clear()
+    if BREAK == "choices":
+        for name in ("availableLinelifts", "_get_availableLinelifts"):
+            if name in vars(W):
+                delattr(W, name)
     if BREAK == "ready":
         for _name, m, _v in mod.FIRMWARE_TYPES.values():
             m.SynthDriver.booted = None          # what _make waits on, hidden: it takes the unit at once
@@ -491,6 +502,28 @@ def main():
     if d.firmwareType != "braillelite2000":
         d.terminate()
         d = new_driver()
+
+    lacking = []
+    for fw, (_n, m, _v) in mod.FIRMWARE_TYPES.items():
+        for s in m.SynthDriver.supportedSettings:
+            name = "available%ss" % s.id.capitalize()        # (NVDA's own name for the list)
+            if s.id != "voice" and hasattr(m.SynthDriver, "_get_" + name) and not hasattr(W, name):
+                lacking.append("%s's %s" % (fw, name))
+    lift = sorted(getattr(d, "availableLinelifts", ()))
+    check("choices", not lacking and lift == ["always", "off", "predictive"],
+          "lists this driver lacks: %s; Lift line starts offers %s" % (", ".join(lacking) or "none",
+                                                                       ", ".join(lift) or "nothing"))
+    got = []
+    for stored in (True, "True", "False"):
+        d.terminate()
+        STORE["base"]["fw_braillelite2000_lineLift"] = stored
+        d = new_driver()
+        got.append(d.lineLift)
+    check("old_switch", got == ["predictive", "predictive", "off"],
+          "saved True, 'True', 'False' load as %s" % ", ".join(str(g) for g in got))
+    d.terminate()
+    del STORE["base"]["fw_braillelite2000_lineLift"]
+    d = new_driver()
 
     bl_ids = [s.id for s in d.supportedSettings]
     d.firmwareType = "speakout"

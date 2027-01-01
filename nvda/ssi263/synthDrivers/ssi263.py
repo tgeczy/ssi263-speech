@@ -98,8 +98,6 @@ for _key, (_info, _boot) in blazie._release_table().items():
     FIRMWARE_TYPES["braillelite2000"][2][_info[1]] = _key
     _own = _info[0].rsplit("(", 1)[-1].rstrip(")")
     LANGUAGES.setdefault(_info[1], _own[:1].upper() + _own[1:])
-# the units' own string settings with choices (NVDA's available<Id>s, its id capitalized)
-CHOICES = ("variant", "sampleRate", "whine")
 BOOT_TIMEOUT = 30.0              # seconds a unit may take to boot its firmware before it counts as failed
 
 
@@ -118,6 +116,20 @@ def _setting_ids():
     for fw in FIRMWARE_TYPES:
         for s in _settings_of(fw):
             if s.id not in ids:
+                ids.append(s.id)
+    return ids
+
+
+def _choice_ids():
+    """the units' own string settings with choices: every one a unit's driver has a list for (NVDA's available<Id>s,
+    its id capitalized).  Asked of the drivers, not listed here: NVDA's settings panel reads that list off THIS
+    driver for each such setting, and one this driver lacks is an AttributeError there and no panel at all (a list
+    kept by hand missed "Lift line starts" when it became one; nvda/tools/unified_settings_test.py's choices)"""
+    ids = []
+    for fw in FIRMWARE_TYPES:
+        drv = FIRMWARE_TYPES[fw][1].SynthDriver
+        for s in _settings_of(fw):
+            if s.id != "voice" and s.id not in ids and hasattr(drv, "_get_available%ss" % s.id.capitalize()):
                 ids.append(s.id)
     return ids
 
@@ -463,7 +475,7 @@ def _forwarders():
             continue
         ns["_get_" + sid] = (lambda i: lambda self: self._get(i))(sid)
         ns["_set_" + sid] = (lambda i: lambda self, v: self._set(i, v))(sid)
-    for sid in CHOICES:
+    for sid in _choice_ids():
         name = "_get_available%ss" % sid.capitalize()
         ns[name] = (lambda n: lambda self: getattr(self._inner, n)() if hasattr(self._inner, n)
                     else OrderedDict())(name)

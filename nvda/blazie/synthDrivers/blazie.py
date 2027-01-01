@@ -230,6 +230,22 @@ def _voices():
 RUN_AHEAD_TESTED = ("blazie", "blazie_es")
 # lineLift: speech after this much silence starts fresh, as speech after a cancel (bl_voice.c LIFT_PAUSE_S)
 LIFT_PAUSE_S = 0.5
+# "Lift line starts", the same three choices as on Apple, Android and SAPI.  There "predictive" goes by timing; here
+# the driver hears every cancel, so it is the unit's own behaviour with nothing guessed: a line moved to is lifted
+# (after a cancel, the first, or spoken into a pause) and a text read on is not.  "Always": every utterance's first
+# line, say-all's too.
+LINE_LIFTS = (("off", "Off"), ("predictive", "Predictive"), ("always", "Always"))
+
+
+def _lift_choice(v):
+    """What is stored for lineLift as one of LINE_LIFTS: a choice's id, or the switch of up to 0.9.6 -- a boolean,
+    which NVDA's configuration hands back as the text "True" or "False" once the setting is a list (on: predictive)."""
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in dict(LINE_LIFTS):
+            return s
+        return "predictive" if s in ("true", "1", "yes", "on") else "off"
+    return "predictive" if v else "off"
 # after the unit is done its last sound may decay this long: rendered on until a block is quiet (the German unit ends
 # 0.1 s after its last load, mid-decay -- a blip, Tomi; bl_voice.c TAIL_MAX_S)
 TAIL_MAX_S = 0.3
@@ -598,10 +614,11 @@ class SynthDriver(UnitDriver):
         # firmware those tests cover (RUN_AHEAD_TESTED).
         BooleanDriverSetting("runAhead", "&Run the unit ahead (experimental: with short pauses)", defaultVal=False),
         # Off by default: note-taking mode's lift of a line moved to (dot 4 or dot 1 with space) -- its first slots
-        # at the pitch byte + 1Bh, sliding up -- which speech-box lines never get.  The first line of speech after a
-        # cancel (moving by line cancels; say-all queues without one); the host applies it (bl_host.c "line_lift",
-        # src/csrc/blazie/test_line_lift.c holds it to the emulated unit's note-taking mode).  In-process unit only.
-        BooleanDriverSetting("lineLift", "&Lift line starts (as note-taking mode)", defaultVal=False),
+        # at the pitch byte + 1Bh, sliding up -- which speech-box lines never get.  Predictive: the first line of
+        # speech after a cancel (moving by line cancels; say-all queues without one); always: every utterance's
+        # (LINE_LIFTS).  The host applies it (bl_host.c "line_lift", src/csrc/blazie/test_line_lift.c holds it to
+        # the emulated unit's note-taking mode).  In-process unit only.
+        DriverSetting("lineLift", "&Lift line starts (as note-taking mode)", defaultVal="off"),
     )
     # LangChangeCommand: NVDA's automatic language switching (and MultiLang passing a language on) sends each
     # stretch of text to the unit for its language
@@ -632,7 +649,7 @@ class SynthDriver(UnitDriver):
         self._keep_open = True
         self._play_end = 0.0             # when the listener will have heard everything fed (_feed); 0: nothing queued
         self._run_ahead = False
-        self._line_lift = False
+        self._line_lift = "off"          # one of LINE_LIFTS
         self._lift_next = True           # the next utterance follows a cancel (or is the first): lift its start
         self._quiet_since = None         # _now() when the last utterance's audio ended; None while one runs
         self._player = self._whole(self._makePlayer())
@@ -744,11 +761,14 @@ class SynthDriver(UnitDriver):
     def _set_runAhead(self, v):
         self._run_ahead = bool(v)        # the worker applies it at the next utterance (_speakSegment)
 
+    def _get_availableLinelifts(self):
+        return {k: StringParameterInfo(k, label) for k, label in LINE_LIFTS}
+
     def _get_lineLift(self):
         return self._line_lift
 
     def _set_lineLift(self, v):
-        self._line_lift = bool(v)        # from the next utterance after a cancel
+        self._line_lift = _lift_choice(v)    # from the next utterance (predictive: the next after a cancel)
 
     def _get_keepOpen(self):
         return self._keep_open
@@ -887,8 +907,9 @@ class SynthDriver(UnitDriver):
             gen, job = job
             if self.CANCEL_FIRST and gen != self._gen:
                 continue                     # queued before a cancel that came since (#34)
-            if self._quiet_since is not None and _now() - self._quiet_since >= LIFT_PAUSE_S:
-                self._lift_next = True       # spoken into a pause: fresh, as after a cancel
+            if self._line_lift == "always" or (self._quiet_since is not None
+                                               and _now() - self._quiet_since >= LIFT_PAUSE_S):
+                self._lift_next = True       # spoken into a pause: fresh, as after a cancel ("always": every one)
             self._quiet_since = None
             if self._want_rate != self._out_rate or self._want_infl != self._infl or self._want_whine != self._whine:
                 try:
@@ -1175,7 +1196,7 @@ class SynthDriver(UnitDriver):
             unit.turbo_between_lines = self._short
             if self._lift_next:              # this utterance's first text: lifted when it follows a cancel
                 self._lift_next = False
-                if self._line_lift and hasattr(type(unit), "line_lift"):
+                if self._line_lift != "off" and hasattr(type(unit), "line_lift"):
                     unit.line_lift = 1
             t_start = unit.chip.time
             sent = unit.geti("sent_f") if own else 0     # the Ctrl-Fs the unit has been sent before this text

@@ -1,15 +1,19 @@
 """The line-start lift through the REAL driver (the built add-on under stand-in NVDA modules): with "Lift line starts"
-on, speech that follows a cancel (moving by line while speech goes on), speech into a pause (moving by line in
-silence) and the first utterance are lifted -- their first slots at the pitch byte + 1Bh, as the unit's note-taking
-mode lifts a line moved to (src/csrc/blazie/test_line_lift.c holds that to the emulated unit) -- and speech queued
-behind other speech (say-all) is not; with the setting off nothing is.  And with the unit run ahead of its chip
+on Predictive, speech that follows a cancel (moving by line while speech goes on), speech into a pause (moving by
+line in silence) and the first utterance are lifted -- their first slots at the pitch byte + 1Bh, as the unit's
+note-taking mode lifts a line moved to (src/csrc/blazie/test_line_lift.c holds that to the emulated unit) -- and
+speech queued behind other speech (say-all) is not; on Always the queued line is lifted too; with the setting off
+nothing is.  What is stored is one of off, predictive, always; the switch of up to 0.9.6 stored a boolean, and its
+on is Predictive (the test turns the setting on with True, as that switch did).  And with the unit run ahead of its chip
 ("Run the unit ahead"): speech into a pause, and speech after a cancel that came while nothing was being said, are
 lifted too -- a lift asked for was spent on the unit's last writes for the text before, in the silence between the
 two (bl_host.c's lift_next).  Lifted: a phoneme spoken under the raised pitch byte, not the byte alone.  A
 device-paced player (each block blocks for its own duration), wall-clock pauses.
 
     python line_lift_driver.py
-    LINE_LIFT_BREAK=noarm   the driver's request never reaches the unit (must fail the lifted cases)
+    LINE_LIFT_BREAK=noarm      the driver's request never reaches the unit (must fail the lifted cases)
+    LINE_LIFT_BREAK=noalways   Always is taken for Predictive (must fail the queued line on Always, and "always" stored)
+    LINE_LIFT_BREAK=nobool     the old switch's boolean is not read (must fail the lifted cases that follow True)
 """
 import importlib
 import os
@@ -142,6 +146,11 @@ def say(self, text):
 NB.say = say
 if BREAK == "noarm":
     NB.line_lift = property(_lift.fget, lambda self, v: None)
+_choice = drv._lift_choice
+if BREAK == "noalways":
+    drv._lift_choice = lambda v: "predictive" if _choice(v) == "always" else _choice(v)
+if BREAK == "nobool":
+    drv._lift_choice = lambda v: v if v in dict(drv.LINE_LIFTS) else "off"
 _boot = drv.SynthDriver._boot
 
 
@@ -221,6 +230,13 @@ def main():
     d._set_runAhead(False)
     cases += [("ahead", "Find f chord", True), ("ahead_pause", "Create macro n chord", True),
               ("ahead_idle", "Replay macro j chord", True)]
+    # always: a line queued behind another is lifted too
+    d._set_lineLift("always")
+    d.cancel()
+    d.speak(["Spell word l chord", IndexCommand(12)])
+    d.speak(["Say time t chord", IndexCommand(13)])
+    wait_done(13)
+    cases.append(("always_queued", "Say time t chord", True))
     # off: neither a cancel nor a pause lifts
     d._set_lineLift(False)
     d.cancel()
@@ -233,6 +249,17 @@ def main():
     d.terminate()
     got = lifted_says()
     bad = 0
+    # what is stored, as a choice: the three ids, and the old switch's boolean as NVDA hands it back
+    for stored, want in ((True, "predictive"), ("True", "predictive"), (False, "off"), ("False", "off"),
+                         ("predictive", "predictive"), ("always", "always"), ("off", "off"), ("something", "off")):
+        d._set_lineLift(stored)
+        ok = d._get_lineLift() == want
+        bad += not ok
+        print("%-4s stored %r is %s (wanted %s)" % ("ok" if ok else "FAIL", stored, d._get_lineLift(), want))
+    have = sorted(d._get_availableLinelifts())
+    ok = have == ["always", "off", "predictive"]
+    bad += not ok
+    print("%-4s the choices offered: %s" % ("ok" if ok else "FAIL", ", ".join(have)))
     for name, text, want in cases:
         ok = got.get(text) == want
         bad += not ok
