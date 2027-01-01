@@ -13,7 +13,7 @@
 //
 // Lift: "clock" then "camera" to a file (lift.wav), never aloud, as a screen reader sends the names of a home
 // screen's icons -- "camera" that many milliseconds after "clock" was done, as when the listener moves on; or, with
-// -1, queued behind it.  The service logs each request as fresh or queued and how long it came after the last
+// -1, queued behind it.  The service logs each request as lifted or flat and when it came against the last
 // returned; test_device_lift.py compares the files of three such starts.
 //   adb shell am start -n com.ssi263speech.tts/.SettingsActivity --ez ttstest true --ei lift 250
 package com.ssi263speech.tts

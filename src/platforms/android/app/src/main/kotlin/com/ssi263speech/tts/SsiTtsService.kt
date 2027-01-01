@@ -16,7 +16,10 @@ class SsiTtsService : TextToSpeechService() {
     @Volatile private var stopRequested = false
     @Volatile private var stopAt = 0L
     @Volatile private var stopSeen = false       // a stop since the last request began (onSynthesizeText)
-    private var returnedAt = 0L                  // when the last request returned (the synthesis thread's own)
+    // "Lift line starts": which requests are lifted (LineLift.kt), and the last request as the listener had it.  The
+    // synthesis thread's own.
+    private val lineLift = LineLift()
+    private var last: LineLift.Last? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,24 +77,36 @@ class SsiTtsService : TextToSpeechService() {
     }
 
     override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
-        // Was this request queued behind the last one, or did the listener move on?  Android does not say
-        // (RequestOrder.kt): a fresh one's first line is lifted when "Lift line starts" is on (SsiEngine.fresh).
-        val sinceLast = android.os.SystemClock.elapsedRealtime() - returnedAt
-        val fresh = !liftBreak && RequestOrder.fresh(returnedAt != 0L, sinceLast, stopSeen)
+        // Was this text moved to, or is it reading on?  Android does not say (LineLift.kt): it is told by when the
+        // request comes, against the last one's return and the end of its sound.
+        val came = android.os.SystemClock.elapsedRealtime()
+        val before = last
+        val stopSince = stopSeen
         stopSeen = false
+        last = null                              // (a request that hands over nothing leaves nothing to go by)
+        var heard: LineLift.Last? = null
         try {
-            synthesize(request, callback, fresh, sinceLast)
+            heard = synthesize(request, callback, came, before, stopSince)
         } finally {
-            returnedAt = android.os.SystemClock.elapsedRealtime()
+            val returned = android.os.SystemClock.elapsedRealtime()
+            last = heard?.copy(returned = returned) ?: before?.copy(returned = returned)
         }
     }
 
-    private fun synthesize(request: SynthesisRequest, callback: SynthesisCallback, fresh: Boolean, sinceLast: Long) {
+    /** One request; what the listener has of it, or null when it handed nothing over. */
+    private fun synthesize(request: SynthesisRequest, callback: SynthesisCallback, came: Long, before: LineLift.Last?,
+                           stopSince: Boolean): LineLift.Last? {
+        var heard: LineLift.Last? = null
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         val text = request.charSequenceText?.toString() ?: ""
         // No voice at all (an APK without the Accent-PC's ROMs, no firmware imported): the voice data is not installed.
-        if (!SsiEngine.open(this)) { callback.error(TextToSpeech.ERROR_NOT_INSTALLED_YET); return }
-        val s = SsiSettings.snapshot(this)
+        if (!SsiEngine.open(this)) { callback.error(TextToSpeech.ERROR_NOT_INSTALLED_YET); return null }
+        val set = SsiSettings.snapshot(this)
+        // The unit is told outright, for this request: lifted (SsiEngine.fresh below), or the setting off for it --
+        // so its own rule for a voice that hears of every stop (half a second of silence) is never asked.  The
+        // control leaves the setting as it is and says nothing, as before.
+        val lifted = lineLift.lifts(set.lineLift, came, before, stopSince)
+        val s = if (lifted || liftBreak) set else set.copy(lineLift = LineLift.OFF)
 
         // A request in a Blazie language other than English (Spanish, German, ..., Hungarian, Brazil's Portuguese)
         // gets that language's unit when it is here -- its country's first (SsiLanguages.voiceFor), the chosen voice
@@ -116,7 +131,7 @@ class SsiTtsService : TextToSpeechService() {
             // the framework is told which word is being spoken (rangeStart; TalkBack takes it, and apps that
             // highlight what is read).  Off by default: the marks can move a unit's pauses.
             val words = if (s.wordMarks) SsiWords.of(text) else emptyList()
-            if (fresh) SsiEngine.fresh()
+            if (lifted && !liftBreak) SsiEngine.fresh()
             val started = SsiEngine.start(this, voice, text, s, request.speechRate, request.pitch,
                                           if (words.isEmpty()) null else IntArray(words.size) { words[it].utf8 })
             if (started < 0) {
@@ -130,6 +145,7 @@ class SsiTtsService : TextToSpeechService() {
             val bytes = ByteArray(size)
             var total = 0
             var finished = false
+            var firstAudio = 0L
             val reach = IntArray(2 * 32)
             while (!stopRequested) {
                 val n = SsiEngine.pull(bytes)
@@ -143,28 +159,36 @@ class SsiTtsService : TextToSpeechService() {
                     }
                     k = SsiEngine.reached(reach)
                 }
+                if (firstAudio == 0L) firstAudio = android.os.SystemClock.elapsedRealtime()
                 if (callback.audioAvailable(bytes, 0, n) != TextToSpeech.SUCCESS) break   // the framework let go
                 total += n
             }
+            if (firstAudio != 0L) heard = LineLift.Last(firstAudio, total / 2 * 1000L / rate, finished, 0L)
             // Stopped or abandoned: the unit drops the rest, so none of it reaches the next utterance.
             val loopEnd = android.os.SystemClock.elapsedRealtime()
             if (!finished) SsiEngine.cancel()
             val now = android.os.SystemClock.elapsedRealtime()
             val late = if (stopRequested) " ${now - stopAt} ms after the stop (the unit's cancel ${now - loopEnd} ms)" else ""
             // the request's rate and pitch (percent, 100 = normal): what TalkBack asks for, e.g. for a capital letter
+            // ... and where this request came against the last one (LineLift.kt's two clocks), so a listener's
+            // report of a line lifted or not can be read from the log
+            val against = before?.let { "${came - (it.firstAudio + it.lengthMs)} ms from the end of the last sound, " +
+                "${came - it.returned} ms after it returned" } ?: "the first"
             Log.i(TAG, "${voice.name}: ${total / 2} samples at $rate Hz, stopped=${!finished}$late, " +
                   "request rate ${request.speechRate} pitch ${request.pitch}, " +
-                  (if (fresh) "fresh" else "queued") + " ($sinceLast ms after the last returned)")
+                  (if (liftBreak) "untold" else if (lifted) "lifted" else "flat") + " ($against" + (if (stopSince) ", a stop since" else "") + ")")
             // A stop is an interruption, not a failure: screen readers treat an error as a failed utterance.
             callback.done()
         }
+        return heard
     }
 
     companion object {
         private const val TAG = "SsiTts"
 
-        // Test hook (the screen's --ez liftbreak true, test_device_lift.py's control): no request is ever fresh, so
-        // a line moved to is lifted only after a stop that reached the engine or half a second, as before
+        // Test hook (the screen's --ez liftbreak true, test_device_lift.py's control): the unit is told nothing of a
+        // request, so a line moved to is lifted only after a stop that reached the engine or half a second, as
+        // before
         @Volatile var liftBreak = false
     }
 }

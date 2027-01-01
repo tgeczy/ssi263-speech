@@ -33,7 +33,7 @@ lift on each:
   Linux    SSI263RunAhead, SSI263BrailleLiteNumbers and SSI263LineLift in the packaged ssi263.conf (the built package's, else the one
            tools/package_linux.sh writes), read by sd_ssi263.c into a field that sd_voices.c's settings_for puts on
            the voice's engine (and in the binary's strings when it is given);
-  Android  the RUN_AHEAD, NUMBERS and LINE_LIFT settings: a checkbox in SettingsActivity, passed to nativeStart (SsiEngine.kt,
+  Android  the RUN_AHEAD, NUMBERS and LINE_LIFT settings: a checkbox in SettingsActivity (the lift's three choices), passed to nativeStart (SsiEngine.kt,
            ssa_jni.c), and put on the voice's case in ssa_engine.c's settings_for.
 
 A platform whose artifacts are not there is "skip <platform>: not built" -- a failure when --require names it.
@@ -517,8 +517,10 @@ def android(voices, p):
     for feat, const, kt_field, c_field in (("run-ahead", "RUN_AHEAD", "runAhead", "run_ahead"),
                                            ("numbers", "NUMBERS", "numbers", "numbers"),
                                            ("line-lift", "LINE_LIFT", "lineLift", "line_lift")):
-        chain = [bool(re.search(r"ui\.checkBox\([^\n]*\n?\s*put\(SsiSettings\.%s\b" % const, settings)),
-                 "bit(s.%s)" % kt_field in engine_kt,
+        # (the line-start lift is three choices since 0.9.7 -- Off, Predictive, Always -- and anything but Off is on)
+        widget, sent = (("choice", "bit(s.%s != LineLift.OFF)") if feat == "line-lift" else ("checkBox", "bit(s.%s)"))
+        chain = [bool(re.search(r"ui\.%s\([^\n]*\n?\s*put\(SsiSettings\.%s\b" % (widget, const), settings)),
+                 sent % kt_field in engine_kt,
                  bool(re.search(r"s\.%s\s*=\s*%s;" % (c_field, c_field), jni))]
         for v in voices:
             if v["engine"] != "SSV_BLAZIE" or v["id"] not in ids:
@@ -529,7 +531,7 @@ def android(voices, p):
             if all(chain) and applied:
                 p.features[(v["id"], feat)] = "the %s setting" % const
             else:
-                p.why_not[(v["id"], feat)] = ("SsiSettings.%s: a checkbox %s, sent by SsiEngine.kt %s, by ssa_jni.c %s, "
+                p.why_not[(v["id"], feat)] = ("SsiSettings.%s: in SettingsActivity %s, sent by SsiEngine.kt %s, by ssa_jni.c %s, "
                                               "put on %s by settings_for %s" % (const, *("yes" if c else "no" for c in chain),
                                                                                label, "yes" if applied else "no"))
 

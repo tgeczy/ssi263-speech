@@ -146,12 +146,17 @@ class SettingsActivity : Activity() {
             (if (v < 0) p.remove(SsiSettings.RUN_AHEAD) else p.putBoolean(SsiSettings.RUN_AHEAD, v == 1)).commit()
             Log.i("SsiSettings", "run ahead set by the test hook: ${SsiSettings.snapshot(this).runAhead}")
         }
-        // Test hook: `--ei setlinelift <0|1>` sets the Braille Lite's "Lift line starts", as its check box would (-1
-        // forgets it: off, the default); test_device_lift.py puts it back after.  `--ez liftbreak true` is that
-        // test's control: the service takes no request for a fresh one.
+        // Test hook: `--ei setlinelift <0|1|2>` sets the Braille Lite's "Lift line starts" (Off, Predictive, Always),
+        // as its choice would (-1 forgets it: off, the default; 10 and 11 store 0.9.6's switch, off and on, as that
+        // version did); test_device_lift.py puts it back after.  `--ez liftbreak true` is that test's control: the
+        // service says nothing of a request to the unit, as before.
         intent?.takeIf { hooks && it.hasExtra("setlinelift") }?.getIntExtra("setlinelift", -1)?.let { v ->
             val p = SsiSettings.prefs(this).edit()
-            (if (v < 0) p.remove(SsiSettings.LINE_LIFT) else p.putBoolean(SsiSettings.LINE_LIFT, v == 1)).commit()
+            when {
+                v < 0 -> p.remove(SsiSettings.LINE_LIFT)
+                v >= 10 -> p.putBoolean(SsiSettings.LINE_LIFT, v == 11)
+                else -> p.putInt(SsiSettings.LINE_LIFT, v)
+            }.commit()
             Log.i("SsiSettings", "line lift set by the test hook: ${SsiSettings.snapshot(this).lineLift}")
         }
         if (hooks && intent?.getBooleanExtra("liftbreak", false) == true) SsiTtsService.liftBreak = true
@@ -872,12 +877,14 @@ class SettingsActivity : Activity() {
         root.addView(ui.body("The English and Spanish Braille Lite only, experimental and off by default, as in the " +
             "NVDA add-on: the unit " +
             "runs ahead of its speech chip, so long text starts sooner. It needs short pauses on."))
-        ui.checkBox(root, "Lift line starts (as note-taking mode)", s.lineLift) {
+        ui.choice(root, "Lift line starts (as note-taking mode)", listOf("Off", "Predictive", "Always"), s.lineLift) {
             put(SsiSettings.LINE_LIFT, it)
         }
-        root.addView(ui.body("The English Braille Lite only, off by default, as in the NVDA add-on: like the unit when you move " +
-            "by line, the start of a line spoken after you interrupt speech, or after a pause, slides up in pitch. " +
-            "Reading on is never lifted."))
+        root.addView(ui.body("The English Braille Lite only, off by default: like the unit when you move by line, " +
+            "the start of a line slides up in pitch. Predictive is close to the unit: a line you move to is lifted, " +
+            "and a continuous read is not, after its first two pieces. Android does not say which is which, so it " +
+            "goes by when each piece comes, and can miss a move now and then. Always lifts every line, a " +
+            "continuous read's too: it never misses, and it is not how the unit sounded."))
 
         ui.choice(root, "Idle sound", listOf("Off", "Hiss", "Whine"), s.whine) { put(SsiSettings.WHINE, it) }
         root.addView(ui.body("The Blazie units only: the faint sound a real unit makes under its speech, hiss at even " +

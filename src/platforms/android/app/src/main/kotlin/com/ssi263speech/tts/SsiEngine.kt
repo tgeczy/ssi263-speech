@@ -160,7 +160,7 @@ object SsiEngine {
               marks: IntArray? = null): Int {
         owners.take(by)
         return SsiNative.nativeStart(voice.index, text.toByteArray(Charsets.UTF_8), s.rate, s.pitch, s.tone, s.volume,
-                              bit(s.shortPauses), bit(s.runAhead), bit(s.lineLift), bit(s.numbers), s.soTone,
+                              bit(s.shortPauses), bit(s.runAhead), bit(s.lineLift != LineLift.OFF), bit(s.numbers), s.soTone,
                               bit(s.soJoin),
                               bit(s.soShortPauses),
                               requestRate, requestPitch, marks)

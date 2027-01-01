@@ -332,7 +332,7 @@ shipped in the APK. The Setup page's "Licenses and source" shows them all and po
     python src/platforms/android/test/test_hooks_rebuild.py --control      # control (--ez hooksbreak): must FAIL
     python src/platforms/android/test/test_preview_leave.py                # on the phone: Speak stops when the screen is left (P54)
     python src/platforms/android/test/test_preview_leave.py --control      # control (--ez previewbreak): must FAIL
-    python src/platforms/android/test/test_device_lift.py                  # on the phone: a word moved to is lifted, at any pace
+    python src/platforms/android/test/test_device_lift.py                  # on the phone: lift line starts, its three choices
     python src/platforms/android/test/test_device_lift.py --control        # control (--ez liftbreak): must FAIL
                                   [--voice accent|braillelite|speakout|accentmini|mockingboard|both|all]
     python src/platforms/android/test/test_import_native.py               # the import's native part, and the states
@@ -345,7 +345,8 @@ shipped in the APK. The Setup page's "Licenses and source" shows them all and po
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=speakout              # control: the Speak-Out cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=mockingboard          # control: the Mockingboard cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=release               # control: the release voices' cases must FAIL
-    ./gradlew testDebugUnitTest -Pssi263ImportBreak=fresh                 # control: the fresh requests' cases must FAIL
+    ./gradlew testDebugUnitTest -Pssi263ImportBreak=lift-one              # control: a move where a read's pieces come must FAIL
+    ./gradlew testDebugUnitTest -Pssi263ImportBreak=lift-queued           # control: the system's queued request must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=units                 # control: the unit screen's releases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=soundingboard         # control: the Sounding Board's cases must FAIL
     ./gradlew testDebugUnitTest -Pssi263ImportBreak=smartalk              # control: the SmarTalk's cases must FAIL
@@ -450,7 +451,7 @@ defaults:
 
 | Voice | Settings (Voice settings page) |
 |---|---|
-| Braille Lite, Braille 'n Speak | tone 0-26 (7); short pauses (on); read numbers as words (on: the driver's custom number processing, English and Spain's Spanish; the German, Italian and Slovak units read their own); run the unit ahead (**experimental**, off; needs short pauses; English and Spanish), as in NVDA, SAPI and Linux; lift line starts (off; heard on the English unit: every text the listener moves to is lifted, and only one the system had queued behind another is not -- Android tells an engine of a stop only while it is still rendering, so the service goes by when a request comes: `RequestOrder.kt`, `test_device_lift.py`); idle sound off/hiss/whine; voice inflection (on) |
+| Braille Lite, Braille 'n Speak | tone 0-26 (7); short pauses (on); read numbers as words (on: the driver's custom number processing, English and Spain's Spanish; the German, Italian and Slovak units read their own); run the unit ahead (**experimental**, off; needs short pauses; English and Spanish), as in NVDA, SAPI and Linux; lift line starts (Off, Predictive or Always, as on Apple; off by default; heard on the English unit. Predictive is close to the unit: a text moved to is lifted, a continuous read is not after its first two pieces. Android tells an engine of a stop only while it is still rendering, so the service goes by when each request comes, against the end of the last one's sound: `LineLift.kt`, `test_device_lift.py`. Always lifts every text. 0.9.6's switch, on, is read as Predictive); idle sound off/hiss/whine; voice inflection (on) |
 | Speak-Out | tone A-Z (I, the box's own); join phrases (on); shorten pauses between sentences (on) |
 | Accents | voice inflection (on: full intonation; off: monotone) |
 

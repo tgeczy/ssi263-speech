@@ -218,7 +218,7 @@ void ssa_cancel(ssa_engine *e);
    after a cancel (voices.h ssv_interrupted).  Android tells an engine of a stop only while it is still rendering,
    and a short utterance is rendered whole before it is heard: a word moved to was lifted only when it came half a
    second after the last one's audio (bl_voice.h), which is the listener's pace and nothing else.  The service knows
-   a queued request by its coming at once (RequestOrder.kt).  For the next ssa_start alone. */
+   which requests those are by when they come (LineLift.kt).  For the next ssa_start alone. */
 void ssa_fresh(ssa_engine *e);
 
 /* Non-empty blocks the unit has rendered for the current utterance (the test's stop point). */

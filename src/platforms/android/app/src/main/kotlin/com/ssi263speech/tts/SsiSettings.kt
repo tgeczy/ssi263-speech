@@ -23,7 +23,9 @@ object SsiSettings {
     const val MAX_VOLUME = 200
     const val SHORT_PAUSES = "short_pauses"
     const val RUN_AHEAD = "run_ahead"          // the Braille Lite's, EXPERIMENTAL: off by default (NVDA's runAhead)
-    const val LINE_LIFT = "line_lift"          // the Braille Lite's "Lift line starts": off (NVDA's lineLift)
+    const val LINE_LIFT = "line_lift"          // the Braille Lite's "Lift line starts": LineLift.OFF (0, the default),
+                                               // PREDICTIVE (1) or ALWAYS (2), as Apple's.  Up to 0.9.6 a switch
+                                               // stored as a boolean: on is read as Predictive (lineLift below)
     const val NUMBERS = "numbers"              // "Read numbers as words", the Braille Lite's and the Mockingboard's:
                                                // on (NVDA's numberWords)
     const val SO_TONE = "speakout_tone"        // the Speak-Out's tone, 0-25 = A-Z
@@ -49,7 +51,16 @@ object SsiSettings {
                         val sampleRate: Int = 22050, val voice: Int = SsiNative.ACCENT_PC,
                         val overrideVoice: Boolean = true, val runAhead: Boolean = false,
                         val soTone: Int = SO_DEFAULT_TONE, val soJoin: Boolean = true, val soShortPauses: Boolean = true,
-                        val numbers: Boolean = true, val lineLift: Boolean = false, val wordMarks: Boolean = false)
+                        val numbers: Boolean = true, val lineLift: Int = LineLift.OFF, val wordMarks: Boolean = false)
+
+    /** "Lift line starts" as it is stored: the three choices' number, or 0.9.6's switch (on: Predictive, the closer
+     *  to what the unit does in a read; off, or never set: Off).  Read by what is there: getInt on the old boolean
+     *  throws, and so would getBoolean on a number. */
+    fun lineLift(stored: Any?): Int = when (stored) {
+        is Boolean -> if (stored) LineLift.PREDICTIVE else LineLift.OFF
+        is Int -> stored.coerceIn(LineLift.OFF, LineLift.ALWAYS)
+        else -> LineLift.OFF
+    }
 
     fun snapshot(ctx: Context): Snapshot {
         val p = prefs(ctx)
@@ -69,7 +80,7 @@ object SsiSettings {
             p.getBoolean(SO_JOIN, true),
             p.getBoolean(SO_SHORT_PAUSES, true),
             p.getBoolean(NUMBERS, true),
-            p.getBoolean(LINE_LIFT, false),
+            lineLift(p.all[LINE_LIFT]),
             p.getBoolean(WORD_MARKS, false))
     }
 }
