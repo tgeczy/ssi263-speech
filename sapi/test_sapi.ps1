@@ -18,7 +18,9 @@ foreach ($v in $ours) {
     $s.SelectVoice($name)
     $wav = Join-Path $OutDir ("sapi_" + ($name -replace '[^A-Za-z0-9]', '_') + "_$bits.wav")
     $s.SetOutputToWaveFile($wav)
-    $pb = New-Object System.Speech.Synthesis.PromptBuilder
+    # in the voice's own language: a prompt in another one (the default is this PC's) System.Speech hands to some
+    # other voice of that language, and a unit in any language but this PC's was never the one tested
+    $pb = New-Object System.Speech.Synthesis.PromptBuilder($v.VoiceInfo.Culture)
     if ($v.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'es') {
         $pb.AppendText('Hola,'); $pb.AppendBookmark('7'); $pb.AppendText('¿cómo estás?')
     } else {
