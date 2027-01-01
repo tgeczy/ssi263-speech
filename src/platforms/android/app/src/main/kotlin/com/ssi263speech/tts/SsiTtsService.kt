@@ -174,8 +174,12 @@ class SsiTtsService : TextToSpeechService() {
             // report of a line lifted or not can be read from the log
             val against = before?.let { "${came - (it.firstAudio + it.lengthMs)} ms from the end of the last sound, " +
                 "${came - it.returned} ms after it returned" } ?: "the first"
+            // ... and where this request's own time went: to its first audio, and to the last of it handed over (the
+            // framework takes audio as it plays it, so that is near the end of the sound)
+            val took = "${text.length} chars, first audio ${if (firstAudio != 0L) firstAudio - came else -1} ms " +
+                "after it came, all handed over after ${loopEnd - came} ms"
             Log.i(TAG, "${voice.name}: ${total / 2} samples at $rate Hz, stopped=${!finished}$late, " +
-                  "request rate ${request.speechRate} pitch ${request.pitch}, " +
+                  "request rate ${request.speechRate} pitch ${request.pitch}, $took, " +
                   (if (liftBreak) "untold" else if (lifted) "lifted" else "flat") + " ($against" + (if (stopSince) ", a stop since" else "") + ")")
             // A stop is an interruption, not a failure: screen readers treat an error as a failed utterance.
             callback.done()
