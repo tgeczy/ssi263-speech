@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdarg>
 #include "ssi_native.h"
+#include "line_lift.h"
 
 static HMODULE g_module;
 static long g_objects;
@@ -85,9 +86,10 @@ static const DWORD LOG_CAP = 4u * 1024u * 1024u;
  * this user's): Inflection (the Braille Lite's own on/off: 1 = on, the default), AccentInflection (the Accent's
  * intonation, 0 25 50 75 100 as its NVDA slider; 100 = full, the default), Whine (0 off, 1 hiss, 2 whine),
  * SampleRate (11025 / 22050 / 44100, every voice), RunAhead (the Braille Lite's "Run the unit ahead", EXPERIMENTAL:
- * 0 = off, the default; 1 = on, both its voices), LineLift (the Braille Lite's "Lift line starts (as note-taking
- * mode)": 0 = off, the default; 1 = on, both its voices -- a line spoken after a cancel or into a pause is lifted as
- * the unit lifts a line moved to, bl_voice.h), BrailleLiteNumbers (the Braille Lite's "Read numbers as words",
+ * 0 = off, the default; 1 = on, both its voices), LineLift (the English Braille Lite's "Lift line starts (as
+ * note-taking mode)": 0 = off, the default; 1 = predictive, what the switch stored up to 0.9.6; 2 = always -- a line
+ * moved to is lifted as the unit lifts one, a text read on is not, and which a request is goes by when it came,
+ * line_lift.h), BrailleLiteNumbers (the Braille Lite's "Read numbers as words",
  * its NVDA driver's custom number processing: 1 = on, the default; 0 = the firmware reads the digits; both its voices,
  * the Accents and the Mockingboard keep their own) and Diagnostics (0 = off).  The Mockingboard has none of the
  * others: SAPI's rate and pitch and SampleRate are all it takes (the volume stays SAPI's, as for every voice).  Each
@@ -110,12 +112,23 @@ static DWORD setting_dword(const wchar_t *name, DWORD def) {
 static int diagLevel() {
     return (int)setting_dword(L"Diagnostics", 0);
 }
-/* The last request as the listener had it, for the log: when its first audio was written, how long its sound is,
- * whether all of it was written (no abort), and when the call returned.  A program reading on sends its next text
- * as the last one's sound ends, or has SAPI queue it; one the listener moved to comes at any time: the log line's
- * two gaps say which a request was (the Braille Lite's "Lift line starts"; Android's LineLift.kt is the rule these
- * were measured for). */
-static struct { LONGLONG first, returned; unsigned lengthMs; int whole, have; } g_lastRequest;
+/* The last request as the listener had it: when its first audio was written, how long its sound is, whether all of
+ * it was written (no abort), and when the call returned -- what "Lift line starts" goes by (line_lift.h), and the
+ * log line's two gaps.  One for the process, under g_lock: a program speaks through one voice at a time. */
+static ssi_lift g_lift;
+#ifdef SSI263_SAPI_DEV
+/* The rule alone on a run of requests, for sapi/test_sapi_lift.py: request i came at came[i] and ended as
+ * ssi_lift_spoken is told; lifted[i] is what the rule said of it.  stored: the registry's LineLift. */
+extern "C" __declspec(dllexport) void ssi263_test_lift(unsigned long stored,const char *brk,int n,const long long *came,
+        const int *wrote,const long long *first,const long *length,const int *whole,const long long *returned,
+        int *lifted){
+    ssi_lift l; memset(&l,0,sizeof l);
+    for(int i=0;i<n;i++){
+        lifted[i]=ssi_lift_decide(&l,ssi_lift_mode(stored),came[i],brk?brk:"");
+        ssi_lift_spoken(&l,wrote[i],first[i],length[i],whole[i],returned[i]);
+    }
+}
+#endif
 /* And clear up after 1.1.0, which wrote without asking.
  *
  * Everyone who installed it has a log in %TEMP% still growing a line per
@@ -516,7 +529,7 @@ public:
         o.whine=(int)setting_dword(L"Whine",0);
         o.accent_inflection=(int)setting_dword(L"AccentInflection",100);
         o.run_ahead=setting_dword(L"RunAhead",0)!=0;
-        o.line_lift=setting_dword(L"LineLift",0)!=0;
+        const int liftMode=ssi_lift_mode(setting_dword(L"LineLift",0));
         o.numbers=setting_dword(L"BrailleLiteNumbers",1)!=0;
 #ifdef SSI263_SAPI_DEV
         if(!strcmp(brk,"setting")){int r=o.sample_rate;ssi_options_defaults(&o);o.sample_rate=r;}   /* a control */
@@ -526,6 +539,14 @@ public:
         sweep_logs();
         bool ok=true, aborted=false, ended=false;
         unsigned long long total=0;
+        /* "Lift line starts": SAPI does not say whether a request is a line the listener moved to or the next piece
+         * of a text being read, so the engine says it from when the request came (line_lift.h), and the voice is
+         * told: a lifted request is spoken as after a cancel, a flat one with the lift off.  A request with no text
+         * (NVDA's bookmark alone) is not a line and is not looked at. */
+        const long long cameMs=qt0.QuadPart*1000/qpf.QuadPart;
+        const bool lifted=anyText&&ssi_lift_decide(&g_lift,liftMode,cameMs,brk)!=0;
+        bool liftTold=false;
+        o.line_lift=lifted;
         int idx=-1; ssv_voice *v=0;
         if(anyText){
             ok=voices_ready()&&(dataPath.empty()||user_bank(dataPath));
@@ -633,6 +654,11 @@ public:
                             ssv_mark m; m.at=(int)utf8(units[ui].substr(0,g.marks[i].chars-from)).size(); m.id=(int)i;
                             um.push_back(m);
                         }
+                if(lifted&&!liftTold&&strcmp(brk,"lift-untold")){     /* "lift-untold": a control, the voice
+                                                                          left to its own rule, as it was */
+                    g_api.interrupted(v);
+                    liftTold=true;
+                }
                 int said=um.empty()?g_api.speak(v,&s,u.c_str(),0)
                                    :g_api.speak_marked(v,&s,u.c_str(),0,um.data(),(int)um.size());
                 if(said<0){ok=false;break;}
@@ -750,26 +776,23 @@ public:
          * the end of its sound -- its first audio written plus its length */
         const unsigned lengthMs=(unsigned)(total/2*1000/outRate);
         wchar_t against[96]=L"the first";
-        if(g_lastRequest.have)
+        if(g_lift.have)
             swprintf(against,96,L"%lldms after the last returned, %lldms from the end of its sound (whole=%d)",
-                     (long long)((qt0.QuadPart-g_lastRequest.returned)*1000/qpf.QuadPart),
-                     (long long)((qt0.QuadPart-g_lastRequest.first)*1000/qpf.QuadPart)-(long long)g_lastRequest.lengthMs,
-                     g_lastRequest.whole);
-        if(qfirst.QuadPart){
-            g_lastRequest.first=qfirst.QuadPart; g_lastRequest.lengthMs=lengthMs;
-            g_lastRequest.whole=ok&&!aborted&&!ended; g_lastRequest.have=1;
-        }
-        g_lastRequest.returned=qend.QuadPart;
+                     cameMs-g_lift.returned_ms,cameMs-g_lift.first_ms-(long long)g_lift.length_ms,g_lift.whole);
+        const wchar_t *lift=!anyText?L"no text":liftMode==SSI_LIFT_OFF?L"off":lifted?L"lifted":L"flat";
+        if(anyText)
+            ssi_lift_spoken(&g_lift,qfirst.QuadPart!=0,qfirst.QuadPart*1000/qpf.QuadPart,(long)lengthMs,
+                            ok&&!aborted&&!ended,qend.QuadPart*1000/qpf.QuadPart);
         if(diagLevel()>=2)
             logline(L"speak done: chars=%u marks=%u bytes-written=%u ok=%d aborted=%d first-audio=%ums end=%ums "
-                    L"sound=%ums came=%ls text=\"%.40s\"",
+                    L"sound=%ums lift=%ls came=%ls text=\"%.40s\"",
                     (unsigned)nchars,(unsigned)nmarks,(unsigned)total,
-                    ok?1:0,aborted?1:0,firstMs,endMs,lengthMs,against,segs[0].text.c_str());
+                    ok?1:0,aborted?1:0,firstMs,endMs,lengthMs,lift,against,segs[0].text.c_str());
         else
             logline(L"speak done: chars=%u marks=%u bytes-written=%u ok=%d aborted=%d first-audio=%ums end=%ums "
-                    L"sound=%ums came=%ls",
+                    L"sound=%ums lift=%ls came=%ls",
                     (unsigned)nchars,(unsigned)nmarks,(unsigned)total,
-                    ok?1:0,aborted?1:0,firstMs,endMs,lengthMs,against);
+                    ok?1:0,aborted?1:0,firstMs,endMs,lengthMs,lift,against);
         return aborted||ended||ok?S_OK:E_FAIL;
     }
 };

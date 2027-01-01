@@ -665,6 +665,25 @@ if os.path.isfile(os.path.join(os.path.dirname(HERE), "dist", "sapi-dev", "x86",
     # request (the development DLL's SSI263_SAPI_TEST_BREAK)
     SAPI_REQUESTS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sapi", "test_sapi_requests.py")
     CHECKS.append(check("SAPI engine DLL: partial writes, markup, spell, skip, bookmarks", [PY, SAPI_REQUESTS]))
+    # ... and "Lift line starts" on SAPI: Off, Predictive or Always (sapi/line_lift.h).  The rule on runs measured
+    # under NVDA's SAPI 5 driver, and the engine through the harness -- two of its cases timed to the millisecond
+    # (a request made 175 ms after the end of the last one's sound), so it runs alone.  The controls: one request in
+    # the band is reading on already; a request SAPI had queued is not looked for; the voice is never told
+    SAPI_LIFT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sapi", "test_sapi_lift.py")
+    CHECKS.append(check("SAPI engine DLL: lift line starts, Off, Predictive or Always", [PY, SAPI_LIFT], alone=True))
+    for brk, what, marks in (
+            ("lift-one", "one request just after the end is reading on already",
+             [r"^FAIL x64 rule: a read of twelve lines, the first two lifted: L-----------",
+              r"^FAIL x64 rule: one move in the band is still lifted",
+              r"^FAIL x64 timed: one request just after the end is still Always's", r"^sapi lift: 9 FAILED$"]),
+            ("lift-queued", "a request SAPI had queued is not looked for",
+             [r"^FAIL x64 rule: a request SAPI had queued is flat at once: LLL",
+              r"^FAIL x64 a request queued behind the first: Predictive's is flat", r"^sapi lift: 2 FAILED$"]),
+            ("lift-untold", "the voice never told of a lifted request",
+             [r"^FAIL x64 a request queued behind the first: Predictive's is flat",
+              r"^FAIL x64 timed: the second in a row just after the end is flat", r"^sapi lift: 2 FAILED$"])):
+        CHECKS.append(check("SAPI engine DLL lift CONTROL (%s, must fail)" % what, [PY, SAPI_LIFT, "--arch", "x64"],
+                            env={"SSI263_SAPI_LIFT_BREAK": brk}, expect_fail=True, alone=True, fail_marks=marks))
     # every voice spoken from an install folder named in another script on a volume without 8.3 names (Panthera's
     # audit, P27: no ANSI form, every voice silent); skipped where no volume here has them off.  The control passes
     # the ANSI form alone, as it was
@@ -764,6 +783,12 @@ CHECKS.append(check("SAPI settings: save CONTROL (the key emptied at each change
                     env={"SSI263_SAVE_BREAK": "1"}, expect_fail=True,
                     fail_marks=[r"^FAIL  two +SampleRate 44100 saved, then LineLift: SampleRate reads 22050",
                                 r"^ok    fresh ", r"^settings save: 2 FAILED$"]))
+# ... and the dialog's "Lift line starts" shows Off, Predictive or Always for what is stored (its Lift-Index: the
+# switch of up to 0.9.6 stored 1, which is Predictive); the control takes the stored value as the place in the list
+CHECKS.append(check("SAPI settings: lift CONTROL (the stored value as the place in the list, must fail)", SAPI_SAVE,
+                    env={"SSI263_SAVE_BREAK": "lift"}, expect_fail=True,
+                    fail_marks=[r"^FAIL  lift +LineLift 0, 1, 2 and 7 are places 0, 1, 2, 2 ", r"^ok    all eight ",
+                                r"^settings save: 1 FAILED$"]))
 # the golden vectors: every SSI-263 write with its time, the serial output and the audio hash of a fixed scenario, on
 # MAME's Z180 (0.7).  Two hosts, two baselines: the in-process host (bl.dll, the add-on's) has the lockstep cancel
 # protection on by default (blazie_{en,es}.txt, Astra's Replies 124-128); the pipe host (bns_live.exe / bl_live.exe,

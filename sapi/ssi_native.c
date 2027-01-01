@@ -35,6 +35,7 @@ int ssi_load(ssi_api *api, const wchar_t *dir, char *err, int errlen)
     GET(cancel, "ssv_cancel")
     GET(speak_marked, "ssv_speak_marked")
     GET(reached, "ssv_reached")
+    GET(interrupted, "ssv_interrupted")
 #undef GET
     api->dll = h;
     return 1;

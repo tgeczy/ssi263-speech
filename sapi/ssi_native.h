@@ -36,6 +36,8 @@ typedef struct {
     int (*speak_marked)(ssv_voice *v, const ssv_settings *s, const char *utf8, int pitch_offset,
                         const ssv_mark *marks, int n_marks);
     int (*reached)(ssv_voice *v, const ssv_reach **out);
+    /* the next utterance is spoken as after a cancel (the Braille Lite's line-start lift, voices.h) */
+    void (*interrupted)(ssv_voice *v);
 } ssi_api;
 
 /* Loads dir\ssi263speech.dll (dir: a folder, no trailing backslash) and resolves every function.  1, or 0 with the
@@ -50,7 +52,9 @@ typedef struct {
     int whine;                     /* Whine: 0 off, 1 hiss, 2 whine */
     int accent_inflection;         /* AccentInflection: 0-100 (100) */
     int run_ahead;                 /* RunAhead: the Braille Lite's (0) */
-    int line_lift;                 /* LineLift: the Braille Lite's "Lift line starts (as note-taking mode)" (0) */
+    int line_lift;                 /* the Braille Lite's "Lift line starts (as note-taking mode)" (0): this utterance
+                                      may be lifted.  The SAPI DLL says so per request (LineLift's three choices,
+                                      line_lift.h); the serve host passes its switch */
     int numbers;                   /* BrailleLiteNumbers: the Braille Lite's number words, its driver's numberWords (1);
                                       the Accents keep their own driver's default, the Mockingboard its voice's */
 } ssi_options;

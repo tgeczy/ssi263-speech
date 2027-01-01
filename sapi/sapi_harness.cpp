@@ -13,7 +13,7 @@
  *
  * The job: one case per line, UTF-8, tab-separated --
  *     voice id, SAPI rate (-10..10), MiddleAdj (-10..10), settings "Inflection,Whine,AccentInflection,RunAhead,
- *     SampleRate,BrailleLiteNumbers" (a "-" deletes that value: the engine's default), SSI263_SAPI_TEST_BREAK for this
+ *     SampleRate,BrailleLiteNumbers[,LineLift]" (a "-" deletes that value: the engine's default), SSI263_SAPI_TEST_BREAK for this
  *     case ("-" for none), writes before an abort (0: none), text, and optionally a second text after a bookmark
  *     named 7.
  * The settings go to the key SSI263_SAPI_SETTINGS_KEY names (the development DLL reads that one).  For each case the
@@ -26,8 +26,10 @@
  *   writes:    all | max=N (at most N bytes of each Write are taken) | zero=K (each block is refused K times first: a
  *              Write that takes nothing, Windows 7's full buffer) | slow=MS (each Write takes MS milliseconds) |
  *              nocount (everything is taken and the count is never filled in: System.Speech's site)
- *   actions:   - or a comma list of abort@W (SPVES_ABORT once W writes were taken) and skip@W:N[:x] (SPVES_SKIP once W
- *              writes were taken, N sentences; :x asks for a kind that is not sentences)
+ *   actions:   - or a comma list of abort@W (SPVES_ABORT once W writes were taken), skip@W:N[:x] (SPVES_SKIP once W
+ *              writes were taken, N sentences; :x asks for a kind that is not sentences) and wait@MS (the request is
+ *              made MS milliseconds after the end of the last request's sound -- its first Write taken plus its
+ *              length, as a program that plays it would have it: sapi/test_sapi_lift.py)
  *   fragments: S:rate:volume:middle:text (spoken), L:rate:volume:middle:text (SPVA_SpellOut, a <spell>), B:name (a
  *              bookmark), P:ms (SPVA_Silence, a <silence msec=ms/>: no text); rate is the fragment's RateAdj, volume
  *              its Volume (100 when SAPI saw no <volume>), middle its PitchAdj.MiddleAdj
@@ -111,10 +113,11 @@ public:
     long rate; int abort_after, writes; std::vector<BYTE> audio; std::vector<std::wstring> marks;
     /* v2: the volume, how writes are taken, a skip request, and what came back */
     USHORT volume; int calls, max_take, refuse, refused, slow_ms;
+    LARGE_INTEGER first;                 /* when the first Write was taken (0: none yet) */
     int skip_after; long skip_count; bool skip_other, skip_done, no_count;
     std::vector<std::string> events; std::vector<long> skips;
     Site() : refs(1), rate(0), abort_after(0), writes(0), volume(100), calls(0), max_take(0), refuse(0), refused(0),
-             slow_ms(0), skip_after(0), skip_count(0), skip_other(false), skip_done(false), no_count(false) {}
+             slow_ms(0), skip_after(0), skip_count(0), skip_other(false), skip_done(false), no_count(false) { first.QuadPart = 0; }
     STDMETHODIMP QueryInterface(REFIID i, void **p) {
         if (!p) return E_POINTER;
         *p = 0;
@@ -152,6 +155,7 @@ public:
             if (max_take && take > (ULONG)max_take) take = (ULONG)max_take;
         }
         audio.insert(audio.end(), (const BYTE *)p, (const BYTE *)p + take);
+        if (take && !first.QuadPart) QueryPerformanceCounter(&first);
         if (take) writes++;
         if (done && !no_count) *done = take;     /* System.Speech's site stores the count in its own argument */
         return S_OK;
@@ -194,6 +198,7 @@ int wmain(int argc, wchar_t **argv) {
     while ((got = fread(buf, 1, sizeof buf, job)) > 0) all.append(buf, got);
     fclose(job);
     int k = 0;
+    LARGE_INTEGER qpf, last_end; QueryPerformanceFrequency(&qpf); last_end.QuadPart = 0;   /* the last sound's end */
     for (const std::string &line0 : split(all, '\n')) {
         std::string line = line0;
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -211,7 +216,7 @@ int wmain(int argc, wchar_t **argv) {
         /* the settings, then the break for this case */
         std::vector<std::string> s = split(f[3], ',');
         const wchar_t *names[] = {L"Inflection", L"Whine", L"AccentInflection", L"RunAhead", L"SampleRate",
-                                  L"BrailleLiteNumbers"};
+                                  L"BrailleLiteNumbers", L"LineLift"};
         const int nnames = (int)(sizeof names / sizeof names[0]);
         HKEY h;
         if (RegCreateKeyExW(HKEY_CURRENT_USER, keyname, 0, 0, 0, KEY_WRITE, 0, &h, 0) == ERROR_SUCCESS) {
@@ -251,6 +256,7 @@ int wmain(int argc, wchar_t **argv) {
         /* v2: the site as asked, and the fragments as given */
         std::vector<SPVTEXTFRAG> many;
         std::vector<std::wstring> texts;
+        long wait_ms = -1;
         if (v2) {
             site.volume = (USHORT)atoi(f[7].c_str());
             if (!f[10].compare(0, 4, "max=")) site.max_take = atoi(f[10].c_str() + 4);
@@ -259,6 +265,7 @@ int wmain(int argc, wchar_t **argv) {
             if (f[10] == "nocount") site.no_count = true;
             for (const std::string &a : split(f[11], ',')) {
                 if (!a.compare(0, 6, "abort@")) site.abort_after = atoi(a.c_str() + 6);
+                if (!a.compare(0, 5, "wait@")) wait_ms = atol(a.c_str() + 5);
                 if (!a.compare(0, 5, "skip@")) {
                     std::vector<std::string> p = split(a.substr(5), ':');
                     site.skip_after = atoi(p[0].c_str());
@@ -297,9 +304,24 @@ int wmain(int argc, wchar_t **argv) {
                 many[i].pNext = i + 1 < many.size() ? &many[i + 1] : 0;
             }
         }
+        if (wait_ms >= 0 && last_end.QuadPart) {        /* to the millisecond: sleep most of it, spin the rest */
+            const LONGLONG at = last_end.QuadPart + wait_ms * qpf.QuadPart / 1000;
+            for (;;) {
+                LARGE_INTEGER now; QueryPerformanceCounter(&now);
+                const LONGLONG left = (at - now.QuadPart) * 1000 / qpf.QuadPart;
+                if (at <= now.QuadPart) break;
+                if (left > 3) Sleep((DWORD)(left - 2));
+            }
+        }
         DWORD t0 = GetTickCount();
         if (SUCCEEDED(hr)) hr = engine->Speak(SPF_DEFAULT, fmt, wfx, v2 ? (many.empty() ? 0 : &many[0]) : fr, &site);
         DWORD ms = GetTickCount() - t0;
+        if (site.first.QuadPart && wfx) {     /* the sound's end: without the engine's 150 ms of silence after it */
+            size_t n = site.audio.size(), pad = (size_t)(wfx->nSamplesPerSec * 3 / 20) * 2, z = 0;
+            while (z < pad && z < n && !site.audio[n - 1 - z]) z++;
+            if (z == pad) n -= pad;
+            last_end.QuadPart = site.first.QuadPart + (LONGLONG)(n / 2) * qpf.QuadPart / wfx->nSamplesPerSec;
+        }
         wchar_t out[MAX_PATH];
         _snwprintf(out, MAX_PATH, L"%ls\\case_%d.pcm", argv[3], k);
         FILE *o = _wfopen(out, L"wb");

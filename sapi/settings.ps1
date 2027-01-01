@@ -60,6 +60,11 @@ function Save-Setting([string]$name, [int]$value) {
     if (-not (Test-Path $prefKey)) { New-Item -Path $prefKey -Force | Out-Null }
     New-ItemProperty -Path $prefKey -Name $name -Value $value -PropertyType DWord -Force | Out-Null
 }
+# The stored LineLift as its place among Off, Predictive and Always: 0 is Off, 2 is Always, and 1 -- what the switch
+# stored up to 0.9.6 -- or anything else is Predictive (the engine's ssi_lift_mode, line_lift.h).
+function Lift-Index([int]$stored) {
+    if ($stored -eq 0) { 0 } elseif ($stored -eq 2) { 2 } else { 1 }
+}
 
 # The voices this installation carries, as the native library listed them from its firmware (voices.txt, made by
 # sapi\build.ps1): "id<TAB>name<TAB>language", UTF-8.
@@ -184,12 +189,17 @@ $numbers.Text = 'Read numbers as &words'
 $numbers.AccessibleName = 'Read numbers as words'
 $numbers.AccessibleDescription = 'On by default. Numbers are read as words, as the NVDA add-on''s custom number processing does; off, the unit''s firmware reads them itself. Takes effect with the next thing spoken.'
 $numbers.Location = New-Object Drawing.Point(12, 128); $numbers.AutoSize = $true
-# The NVDA add-on's "Lift line starts (as note-taking mode)", off by default; both Braille Lite voices.
-$lineLift = New-Object Windows.Forms.CheckBox
-$lineLift.Text = '&Lift line starts (as note-taking mode)'
-$lineLift.AccessibleName = 'Lift line starts (as note-taking mode)'
-$lineLift.AccessibleDescription = 'Off by default. Like the unit when you move by line, the start of a line spoken after you interrupt speech, or after a pause, slides up in pitch. Reading on is never lifted. Takes effect with the next thing spoken.'
-$lineLift.Location = New-Object Drawing.Point(12, 162); $lineLift.AutoSize = $true
+# "Lift line starts (as note-taking mode)", off by default, with Apple's and Android's three choices: SAPI does not
+# say whether a request is a line moved to or the next piece of a read, so the engine goes by when it came
+# (line_lift.h).  The English Braille Lite's voice.
+$lineLiftLabel = New-Object Windows.Forms.Label
+$lineLiftLabel.Text = '&Lift line starts (as note-taking mode):'; $lineLiftLabel.AutoSize = $true
+$lineLiftLabel.Location = New-Object Drawing.Point(12, 165)
+$lineLift = New-Object Windows.Forms.ComboBox
+$lineLift.DropDownStyle = 'DropDownList'; $lineLift.AccessibleName = 'Lift line starts (as note-taking mode)'
+$lineLift.AccessibleDescription = 'The English Braille Lite only. A line''s start slides up in pitch, as on the unit when you move by line. Predictive lifts lines you move to and leaves continuous reading flat, going by timing, so it can miss one now and then. Always lifts every line. Off by default. Takes effect with the next thing spoken.'
+$lineLift.Location = New-Object Drawing.Point(250, 162); $lineLift.Size = New-Object Drawing.Size(200, 24)
+foreach ($item in @('Off', 'Predictive', 'Always')) { [void]$lineLift.Items.Add($item) }
 # The Accent's own voice setting, as its NVDA add-on's Inflection slider (five steps).
 $accentGroup = New-Object Windows.Forms.GroupBox
 $accentGroup.Text = 'Accent'; $accentGroup.Location = New-Object Drawing.Point(12, 462); $accentGroup.Size = New-Object Drawing.Size(600, 60)
@@ -249,7 +259,7 @@ $inflection.Checked = [bool](Load-Setting 'Inflection' 1)
 $whine.SelectedIndex = [Math]::Max(0, [Math]::Min(2, (Load-Setting 'Whine' 0)))
 $runAhead.Checked = [bool](Load-Setting 'RunAhead' 0)
 $numbers.Checked = [bool](Load-Setting 'BrailleLiteNumbers' 1)
-$lineLift.Checked = [bool](Load-Setting 'LineLift' 0)
+$lineLift.SelectedIndex = Lift-Index (Load-Setting 'LineLift' 0)
 $ai = [Array]::IndexOf($accentSteps, (Load-Setting 'AccentInflection' 100)); if ($ai -lt 0) { $ai = 0 }
 $accentInfl.SelectedIndex = $ai
 $ri = [Array]::IndexOf($rateSteps, (Load-Setting 'SampleRate' 22050)); if ($ri -lt 0) { $ri = 1 }
@@ -259,7 +269,7 @@ $inflection.Add_CheckedChanged({ Save-Setting 'Inflection' ([int]$inflection.Che
 $whine.Add_SelectedIndexChanged({ if ($whine.SelectedIndex -ge 0) { Save-Setting 'Whine' $whine.SelectedIndex } })
 $runAhead.Add_CheckedChanged({ Save-Setting 'RunAhead' ([int]$runAhead.Checked) })
 $numbers.Add_CheckedChanged({ Save-Setting 'BrailleLiteNumbers' ([int]$numbers.Checked) })
-$lineLift.Add_CheckedChanged({ Save-Setting 'LineLift' ([int]$lineLift.Checked) })
+$lineLift.Add_SelectedIndexChanged({ if ($lineLift.SelectedIndex -ge 0) { Save-Setting 'LineLift' $lineLift.SelectedIndex } })
 $accentInfl.Add_SelectedIndexChanged({ if ($accentInfl.SelectedIndex -ge 0) { Save-Setting 'AccentInflection' $accentSteps[$accentInfl.SelectedIndex] } })
 $rate.Add_SelectedIndexChanged({ if ($rate.SelectedIndex -ge 0) { Save-Setting 'SampleRate' $rateSteps[$rate.SelectedIndex] } })
 $diagnostics.Add_CheckedChanged({ Save-Setting 'Diagnostics' ([int]$diagnostics.Checked) })
@@ -442,7 +452,7 @@ function Offer-Rebind {
 
 $close.Add_Click({ $form.Close() })
 $form.CancelButton = $close
-$group.Controls.AddRange(@($inflection, $whineLabel, $whine, $runAhead, $numbers, $lineLift))
+$group.Controls.AddRange(@($inflection, $whineLabel, $whine, $runAhead, $numbers, $lineLiftLabel, $lineLift))
 $accentGroup.Controls.AddRange(@($accentLabel, $accentInfl))
 $form.Controls.AddRange(@($label, $list, $status, $register, $unregister, $updates, $close, $group, $accentGroup, $rateLabel, $rate, $diagnostics, $dataGroup))
 Refresh-Voices
@@ -452,7 +462,7 @@ if ($Check) {
     Write-Output ('status: ' + $status.Text)
     Write-Output ('data: ' + ($dataInfo.Text -replace "`r`n", ' / '))
     Write-Output ('updates: ' + $updates.Text + ' (installed: ' + $(if (Get-InstalledSapiVersion) { Get-InstalledSapiVersion } else { 'none' }) + ')')
-    Write-Output ('inflection: {0}; whine: {1}; run ahead: {2}; numbers as words: {3}; accent inflection: {4}; sample rate: {5}; diagnostics: {6}; line lift: {7}' -f $inflection.Checked, $whine.SelectedItem, $runAhead.Checked, $numbers.Checked, $accentInfl.SelectedItem, $rate.SelectedItem, $diagnostics.Checked, $lineLift.Checked)
+    Write-Output ('inflection: {0}; whine: {1}; run ahead: {2}; numbers as words: {3}; accent inflection: {4}; sample rate: {5}; diagnostics: {6}; line lift: {7}' -f $inflection.Checked, $whine.SelectedItem, $runAhead.Checked, $numbers.Checked, $accentInfl.SelectedItem, $rate.SelectedItem, $diagnostics.Checked, $lineLift.SelectedItem)
     exit 0
 }
 $form.Add_Shown({ $list.Focus(); Offer-Rebind })

@@ -10,9 +10,12 @@
 #   two         a setting saved, then another: both are there
 #   all eight   the dialog's eight settings saved one after another: every one keeps its value
 #   fresh       on no key at all, the first save makes it
+#   lift        "Lift line starts" stored as 0, 1, 2 shows Off, Predictive, Always; the switch of up to 0.9.6 stored
+#               1 for on, which is Predictive; any other value is Predictive too (the dialog's own Lift-Index)
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File sapi\test_settings_save.ps1        exit 1 on any failure
 #   SSI263_SAVE_BREAK=1   Save-Setting's key made with -Force every time, as it was   -- must fail: two, all eight
+#   SSI263_SAVE_BREAK=lift   the stored value taken as the place in the list, kept inside it   -- must fail: lift
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script = Join-Path $here 'settings.ps1'
@@ -21,15 +24,19 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$
 $functions = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 $save = ($functions | Where-Object { $_.Name -eq 'Save-Setting' }).Extent.Text
 $load = ($functions | Where-Object { $_.Name -eq 'Load-Setting' }).Extent.Text
+$lift = ($functions | Where-Object { $_.Name -eq 'Lift-Index' }).Extent.Text
 $bad = 0
-if (-not $save -or -not $load) { Write-Output 'FAIL  settings.ps1 has no Save-Setting or Load-Setting'; exit 1 }
-if ($env:SSI263_SAVE_BREAK) {
+if (-not $save -or -not $load -or -not $lift) { Write-Output 'FAIL  settings.ps1 has no Save-Setting, Load-Setting or Lift-Index'; exit 1 }
+if ($env:SSI263_SAVE_BREAK -eq 'lift') {
+    $lift = "function Lift-Index([int]`$stored) { [Math]::Max(0, [Math]::Min(2, `$stored)) }"
+} elseif ($env:SSI263_SAVE_BREAK) {
     $save = "function Save-Setting([string]`$name, [int]`$value) {`n    New-Item -Path `$prefKey -Force | Out-Null`n" +
             "    New-ItemProperty -Path `$prefKey -Name `$name -Value `$value -PropertyType DWord -Force | Out-Null`n}"
 }
 $prefKey = "HKCU:\Software\SSI-263 SAPI test-$PID"
 . ([ScriptBlock]::Create($save))
 . ([ScriptBlock]::Create($load))
+. ([ScriptBlock]::Create($lift))
 
 function Check([string]$name, [bool]$ok, [string]$detail) {
     if ($ok) { Write-Output ('ok    {0,-10} {1}' -f $name, $detail) }
@@ -49,6 +56,8 @@ try {
     $lost = @($want.Keys | Where-Object { (Load-Setting $_ -12345) -ne $want[$_] })
     Check 'all eight' ($lost.Count -eq 0) ("the dialog's eight settings saved one after another: " +
                                             $(if ($lost.Count) { 'lost ' + ($lost -join ', ') } else { 'all kept' }))
+    $places = @(0, 1, 2, 7 | ForEach-Object { Lift-Index $_ })
+    Check 'lift' (($places -join ' ') -eq '0 1 2 1') ("LineLift 0, 1, 2 and 7 are places $($places -join ', ') of Off, Predictive, Always")
 } finally {
     if (Test-Path $prefKey) { Remove-Item $prefKey -Recurse }
 }
