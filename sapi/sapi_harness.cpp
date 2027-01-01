@@ -24,7 +24,8 @@
  *     v2, voice id, SAPI rate, SAPI volume (0..100), settings, break, how the site takes writes, its actions, then one
  *     field per fragment.
  *   writes:    all | max=N (at most N bytes of each Write are taken) | zero=K (each block is refused K times first: a
- *              Write that takes nothing, Windows 7's full buffer) | slow=MS (each Write takes MS milliseconds)
+ *              Write that takes nothing, Windows 7's full buffer) | slow=MS (each Write takes MS milliseconds) |
+ *              nocount (everything is taken and the count is never filled in: System.Speech's site)
  *   actions:   - or a comma list of abort@W (SPVES_ABORT once W writes were taken) and skip@W:N[:x] (SPVES_SKIP once W
  *              writes were taken, N sentences; :x asks for a kind that is not sentences)
  *   fragments: S:rate:volume:middle:text (spoken), L:rate:volume:middle:text (SPVA_SpellOut, a <spell>), B:name (a
@@ -110,10 +111,10 @@ public:
     long rate; int abort_after, writes; std::vector<BYTE> audio; std::vector<std::wstring> marks;
     /* v2: the volume, how writes are taken, a skip request, and what came back */
     USHORT volume; int calls, max_take, refuse, refused, slow_ms;
-    int skip_after; long skip_count; bool skip_other, skip_done;
+    int skip_after; long skip_count; bool skip_other, skip_done, no_count;
     std::vector<std::string> events; std::vector<long> skips;
     Site() : refs(1), rate(0), abort_after(0), writes(0), volume(100), calls(0), max_take(0), refuse(0), refused(0),
-             slow_ms(0), skip_after(0), skip_count(0), skip_other(false), skip_done(false) {}
+             slow_ms(0), skip_after(0), skip_count(0), skip_other(false), skip_done(false), no_count(false) {}
     STDMETHODIMP QueryInterface(REFIID i, void **p) {
         if (!p) return E_POINTER;
         *p = 0;
@@ -152,7 +153,7 @@ public:
         }
         audio.insert(audio.end(), (const BYTE *)p, (const BYTE *)p + take);
         if (take) writes++;
-        if (done) *done = take;
+        if (done && !no_count) *done = take;     /* System.Speech's site stores the count in its own argument */
         return S_OK;
     }
     STDMETHODIMP GetRate(long *r) { if (r) *r = rate; return S_OK; }
@@ -255,6 +256,7 @@ int wmain(int argc, wchar_t **argv) {
             if (!f[10].compare(0, 4, "max=")) site.max_take = atoi(f[10].c_str() + 4);
             if (!f[10].compare(0, 5, "zero=")) site.refuse = atoi(f[10].c_str() + 5);
             if (!f[10].compare(0, 5, "slow=")) site.slow_ms = atoi(f[10].c_str() + 5);
+            if (f[10] == "nocount") site.no_count = true;
             for (const std::string &a : split(f[11], ',')) {
                 if (!a.compare(0, 6, "abort@")) site.abort_after = atoi(a.c_str() + 6);
                 if (!a.compare(0, 5, "skip@")) {

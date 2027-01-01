@@ -6,7 +6,10 @@ other way -- so no reference server is needed.
 
 The checks:
   - writes: a site that takes at most 1000 bytes of a Write, and one that refuses each block twice (a Write that
-    takes nothing: Windows 7's full buffer), get the same audio as a site that takes everything;
+    takes nothing: Windows 7's full buffer), get the same audio as a site that takes everything; so does one that
+    takes everything and never fills in the count (System.Speech's, every .NET program's: its Write stores the count
+    in its own argument -- read as "nothing taken", 0.9.2 to 0.9.6 wrote it the first block over and over until the
+    deadline, and the voice never spoke);
   - the deadline: a site that takes 25 ms over each Write, with a deadline of one second, still gets the whole text
     (the deadline is for a unit that says nothing, not for a text that plays for a long time);
   - rate: a fragment's RateAdj (+4), the program's rate (+4), and +2 with +2, are the same audio, and not rate 0's;
@@ -28,8 +31,8 @@ The checks:
     JAWS's (inside one unit utterance) all arrive, in order, each at its place: the bytes written when its event
     comes are its offset (the voice's index marks, src/csrc/marks.h: the unit's own on the English Braille Lite).
 
-SSI263_SAPI_REQUESTS_BREAK=partial-write | deadline-wall | markup | spell | skip | marks-end | marks-late | silence |
-silence-noabort puts one bug back in
+SSI263_SAPI_REQUESTS_BREAK=partial-write | count-trusted | deadline-wall | markup | spell | skip | marks-end |
+marks-late | silence | silence-noabort puts one bug back in
 every request (the DLL's SSI263_SAPI_TEST_BREAK): the must-fail controls, registered in nvda/tools/run_tests.py.
 
     python sapi/test_sapi_requests.py [--arch x64|x86|both] [--verbose]
@@ -87,6 +90,7 @@ PROCS = {
     "max": [req([S(TEXT)], writes="max=1000")],
     "zero": [req([S(TEXT)], writes="zero=2")],
     "slow": [req([S(TEXT)], writes="slow=25")],
+    "nocount": [req([S(TEXT)], writes="nocount")],
     "rate-site": [req([S(TEXT)], rate=4)],
     "rate-frag": [req([S(TEXT, rate=4)])],
     "rate-both": [req([S(TEXT, rate=2)], rate=2)],
@@ -151,7 +155,7 @@ def harness(arch, name, lines, tmp):
     with open(job, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     env = dict(os.environ, SSI263_SAPI_SETTINGS_KEY=key)
-    if name.startswith("slow"):
+    if name.startswith("slow") or name == "nocount":     # (nocount: so the bug, put back, ends in a second)
         env["SSI263_SAPI_TEST_DEADLINE_MS"] = str(DEADLINE_MS)
     try:
         r = subprocess.run([os.path.join(STAGE, arch, "sapi_harness.exe"), os.path.join(STAGE, arch, "ssi263_sapi.dll"),
@@ -205,6 +209,10 @@ def checks(g):
         add("writes: %s" % how, r["hr"] == 0 and r["pcm"] == a,
             "the same audio, %d Write calls" % r["calls"] if r["pcm"] == a else
             "%s of %s arrived" % (secs(len(r["pcm"])), secs(len(a))))
+    r = g["nocount"][0]
+    add("writes: everything taken, the count never filled in (System.Speech)", r["hr"] == 0 and r["pcm"] == a,
+        "the same audio, %d Write calls" % r["calls"] if r["pcm"] == a else
+        "hr=%08X, %s arrived of %s in %d Write calls" % (r["hr"], secs(len(r["pcm"])), secs(len(a)), r["calls"]))
     r = g["slow"][0]
     add("the deadline does not count time SAPI takes", r["hr"] == 0 and r["pcm"] == a,
         "%s arrived of %s, in %d ms with a deadline of %d ms" % (secs(len(r["pcm"])), secs(len(a)), r["ms"], DEADLINE_MS))

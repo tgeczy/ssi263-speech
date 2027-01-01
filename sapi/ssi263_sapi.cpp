@@ -281,14 +281,27 @@ static DWORD deadline_ms() {
  * full: the rest is offered again, after a short wait when nothing was taken, until SAPI has it or asks for the stop
  * (looked for in the wait, so a purge is not kept waiting on a full buffer).  Up to 0.9.1 each block was written once
  * and what Write had taken was not looked at, so a block Windows 7 refused was a hole in the speech.  `total` counts
- * what SAPI took.  `once`: a control, the single Write it was. */
+ * what SAPI took.
+ *
+ * A site may leave the count alone altogether: System.Speech's does, so every .NET program's (its Write takes the
+ * whole block and stores the count in its own argument -- read from its code in .NET Framework 4.8's System.Speech).
+ * A count that Write did not touch is therefore the whole block, not the zero it was started at: read as "nothing
+ * taken", 0.9.2 to 0.9.6 wrote such a site the first block again and again until the deadline, and the voice never
+ * spoke there (sapi/test_sapi_requests.py's "nocount" site).
+ *
+ * `brk`: a control -- "partial-write", the single Write it was; "count-trusted", the count started at zero. */
 enum { WROTE, WRITE_ABORTED, WRITE_FAILED };
-static int write_all(ISpTTSEngineSite *site,const void *data,ULONG bytes,unsigned long long &total,DWORD deadline,bool once) {
+static int write_all(ISpTTSEngineSite *site,const void *data,ULONG bytes,unsigned long long &total,DWORD deadline,
+                     const char *brk) {
     const BYTE *p=(const BYTE*)data;
+    const bool once=!strcmp(brk,"partial-write");
+    const ULONG NOT_SAID=~(ULONG)0;               /* no block is this long: SAPI's counts are at most `bytes` */
     DWORD waited=GetTickCount();
     while(bytes){
-        ULONG took=0;
-        if(FAILED(site->Write(p,bytes,&took))||took>bytes)return WRITE_FAILED;
+        ULONG took=strcmp(brk,"count-trusted")?NOT_SAID:0;
+        if(FAILED(site->Write(p,bytes,&took)))return WRITE_FAILED;
+        if(took==NOT_SAID)took=bytes;
+        if(took>bytes)return WRITE_FAILED;
         if(once){total+=bytes;return WROTE;}
         total+=took; p+=took; bytes-=took;
         if(took){waited=GetTickCount();continue;}
@@ -582,7 +595,7 @@ public:
                     if((site->GetActions()&SPVES_ABORT)&&strcmp(brk,"silence-noabort")){aborted=true;break;}
                     ULONG n=(ULONG)(left<zero.size()?left:zero.size());   /* "silence-noabort": a control */
                     if(!qfirst.QuadPart)QueryPerformanceCounter(&qfirst);
-                    int w=write_all(site,zero.data(),n,total,deadline,!strcmp(brk,"partial-write"));
+                    int w=write_all(site,zero.data(),n,total,deadline,brk);
                     if(w!=WROTE){if(w==WRITE_ABORTED)aborted=true;else ok=false;break;}
                     left-=n;
                 }
@@ -677,7 +690,7 @@ public:
                         if(upto>at){
                             quiet=GetTickCount();
                             if(!qfirst.QuadPart)QueryPerformanceCounter(&qfirst);
-                            int w=write_all(site,pcm+at,(ULONG)(upto-at)*2,total,deadline,!strcmp(brk,"partial-write"));
+                            int w=write_all(site,pcm+at,(ULONG)(upto-at)*2,total,deadline,brk);
                             if(w!=WROTE){g_api.cancel(v);if(w==WRITE_ABORTED)aborted=true;else ok=false;stop=true;break;}
                             unitBytes+=(unsigned long long)(upto-at)*2;
                             at=upto;
@@ -720,7 +733,7 @@ public:
             if(total){
                 std::vector<BYTE> pad((size_t)(outRate*3/20)*2,0);   /* 150 ms at the output rate */
                 unsigned long long padded=total;
-                write_all(site,pad.data(),(ULONG)pad.size(),padded,deadline,!strcmp(brk,"partial-write"));
+                write_all(site,pad.data(),(ULONG)pad.size(),padded,deadline,brk);
             }
         }
         /* The measurements convicted all four bugs; the words never did. */
