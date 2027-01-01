@@ -110,6 +110,12 @@ static DWORD setting_dword(const wchar_t *name, DWORD def) {
 static int diagLevel() {
     return (int)setting_dword(L"Diagnostics", 0);
 }
+/* The last request as the listener had it, for the log: when its first audio was written, how long its sound is,
+ * whether all of it was written (no abort), and when the call returned.  A program reading on sends its next text
+ * as the last one's sound ends, or has SAPI queue it; one the listener moved to comes at any time: the log line's
+ * two gaps say which a request was (the Braille Lite's "Lift line starts"; Android's LineLift.kt is the rule these
+ * were measured for). */
+static struct { LONGLONG first, returned; unsigned lengthMs; int whole, have; } g_lastRequest;
 /* And clear up after 1.1.0, which wrote without asking.
  *
  * Everyone who installed it has a log in %TEMP% still growing a line per
@@ -740,14 +746,30 @@ public:
         LARGE_INTEGER qend; QueryPerformanceCounter(&qend);
         unsigned firstMs=qfirst.QuadPart?(unsigned)((qfirst.QuadPart-qt0.QuadPart)*1000/qpf.QuadPart):0;
         unsigned endMs=(unsigned)((qend.QuadPart-qt0.QuadPart)*1000/qpf.QuadPart);
+        /* ... and this request against the last one: how long after it returned, and after (or, negative, before)
+         * the end of its sound -- its first audio written plus its length */
+        const unsigned lengthMs=(unsigned)(total/2*1000/outRate);
+        wchar_t against[96]=L"the first";
+        if(g_lastRequest.have)
+            swprintf(against,96,L"%lldms after the last returned, %lldms from the end of its sound (whole=%d)",
+                     (long long)((qt0.QuadPart-g_lastRequest.returned)*1000/qpf.QuadPart),
+                     (long long)((qt0.QuadPart-g_lastRequest.first)*1000/qpf.QuadPart)-(long long)g_lastRequest.lengthMs,
+                     g_lastRequest.whole);
+        if(qfirst.QuadPart){
+            g_lastRequest.first=qfirst.QuadPart; g_lastRequest.lengthMs=lengthMs;
+            g_lastRequest.whole=ok&&!aborted&&!ended; g_lastRequest.have=1;
+        }
+        g_lastRequest.returned=qend.QuadPart;
         if(diagLevel()>=2)
-            logline(L"speak done: chars=%u marks=%u bytes-written=%u ok=%d aborted=%d first-audio=%ums end=%ums text=\"%.40s\"",
+            logline(L"speak done: chars=%u marks=%u bytes-written=%u ok=%d aborted=%d first-audio=%ums end=%ums "
+                    L"sound=%ums came=%ls text=\"%.40s\"",
                     (unsigned)nchars,(unsigned)nmarks,(unsigned)total,
-                    ok?1:0,aborted?1:0,firstMs,endMs,segs[0].text.c_str());
+                    ok?1:0,aborted?1:0,firstMs,endMs,lengthMs,against,segs[0].text.c_str());
         else
-            logline(L"speak done: chars=%u marks=%u bytes-written=%u ok=%d aborted=%d first-audio=%ums end=%ums",
+            logline(L"speak done: chars=%u marks=%u bytes-written=%u ok=%d aborted=%d first-audio=%ums end=%ums "
+                    L"sound=%ums came=%ls",
                     (unsigned)nchars,(unsigned)nmarks,(unsigned)total,
-                    ok?1:0,aborted?1:0,firstMs,endMs);
+                    ok?1:0,aborted?1:0,firstMs,endMs,lengthMs,against);
         return aborted||ended||ok?S_OK:E_FAIL;
     }
 };
