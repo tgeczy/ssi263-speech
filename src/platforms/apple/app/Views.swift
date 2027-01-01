@@ -402,12 +402,9 @@ struct VoiceSettingsView: View {
                     Text("Predictive").tag(1)
                     Text("Always").tag(2)
                 }
-                Text("The English Braille Lite only, off by default, as in the NVDA add-on: the start of a line " +
-                     "slides up in pitch, as on the unit when you move by line. Predictive is close to the real " +
-                     "unit: lines you move to are lifted, and reading on is not. The system does not say which is " +
-                     "which, so the app goes by the timing: the first two lines of a read all are lifted, and now " +
-                     "and then a line you move to may not be. Always lifts every line, so it never misses one, but " +
-                     "a read all is lifted throughout, as the real unit never did.").font(.footnote)
+                Text("The English Braille Lite only. A line's start slides up in pitch, as on the unit when you " +
+                     "move by line. Predictive lifts lines you move to and leaves continuous reading flat, going " +
+                     "by timing, so it can miss one now and then. Always lifts every line.").font(.footnote)
                 Picker("Idle sound", selection: $whine) {
                     Text("Off").tag(0)
                     Text("Hiss").tag(1)

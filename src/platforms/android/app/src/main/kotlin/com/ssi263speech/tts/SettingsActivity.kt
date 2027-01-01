@@ -880,11 +880,9 @@ class SettingsActivity : Activity() {
         ui.choice(root, "Lift line starts (as note-taking mode)", listOf("Off", "Predictive", "Always"), s.lineLift) {
             put(SsiSettings.LINE_LIFT, it)
         }
-        root.addView(ui.body("The English Braille Lite only, off by default: like the unit when you move by line, " +
-            "the start of a line slides up in pitch. Predictive is close to the unit: a line you move to is lifted, " +
-            "and a continuous read is not, after its first two pieces. Android does not say which is which, so it " +
-            "goes by when each piece comes, and can miss a move now and then. Always lifts every line, a " +
-            "continuous read's too: it never misses, and it is not how the unit sounded."))
+        root.addView(ui.body("The English Braille Lite only. A line's start slides up in pitch, as on the unit when " +
+            "you move by line. Predictive lifts lines you move to and leaves continuous reading flat, going by " +
+            "timing, so it can miss one now and then. Always lifts every line."))
 
         ui.choice(root, "Idle sound", listOf("Off", "Hiss", "Whine"), s.whine) { put(SsiSettings.WHINE, it) }
         root.addView(ui.body("The Blazie units only: the faint sound a real unit makes under its speech, hiss at even " +
