@@ -88,8 +88,9 @@ firmware from contributors.**
   sha256. Do not weaken those checks.
 
 **Licences.** The project is MIT. Its CPU cores are MAME's BSD-3-Clause versions. No GPL code may ship: a test fails
-if any reaches a build, and Unicorn and z180emu are development references only. Do not add a dependency without its
-licence and a reason.
+if any reaches a build, and Unicorn and z180emu are development references only. The one exception is SSInger: its
+source is MIT, and its binaries are AGPLv3 as a whole because they are built with JUCE (`SSInger/third_party/README.md`);
+none of it is in the speech voices. Do not add a dependency without its licence and a reason.
 
 ## Pull requests
 

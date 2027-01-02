@@ -50,10 +50,10 @@ Every file there carries the same version, and NVDA, SAPI, Linux and Android hav
 | Any other Windows screen reader or program | `ssi263-sapi-<version>-setup.exe` | the voices as SAPI 5 voices ([sapi](sapi/README.md)) |
 | Android | `ssi263-speech-<version>.apk` | a system text-to-speech engine for TalkBack and every app. The Accents, the Mockingboard, the SmarTalk and the SynPhonix speak as installed; you import the firmware of the others ([Android](src/platforms/android/README.md)) |
 | Linux | `ssi263-speech-<version>-linux-x86_64.tar.gz` or `-aarch64` | a speech-dispatcher module, for Orca ([Linux](src/platforms/speechd/README-linux.md)) |
-| Mac, iPhone and iPad | in testing, on TestFlight | a system voice for VoiceOver; it carries no firmware, you import your own ([Apple](src/platforms/apple/README.md)) |
+| Mac, iPhone and iPad | in testing: [join on TestFlight](https://testflight.apple.com/join/cJYhuDUf) | a system voice for VoiceOver; it carries no firmware, you import your own ([Apple](src/platforms/apple/README.md)) |
 | The Blazie units themselves | `blazie-emu-<version>-windows.zip`, `-linux-x86_64`, `-linux-aarch64` or `-linux-armhf`; `blazie-emu-btspeak_<version>_arm64.deb` for a BT Speak | the whole Braille Lite, Braille 'n Speak or Type 'n Speak to use as a unit, not only its voice ([the emulator](src/apps/blazie/README.md)) |
 | Python | the `ssi263speech` wheels | the chip, and a Braille Lite that drives it, from Python ([python](python/README.md)) |
-| Music | the `SSInger` archives | a singing instrument plug-in built on the chip ([SSInger](SSInger/README.md)) |
+| Music | the `SSInger` archives | a singing instrument plug-in built on the chip. Its downloads are AGPLv3, because of JUCE, the plug-in framework it is built with ([SSInger](SSInger/README.md)) |
 
 `SHA256SUMS.txt` has every file's checksum.
 
@@ -224,6 +224,7 @@ how we work.
 - **Casso:** Rob Elmer, MIT (`third_party/casso/LICENSE`).
 - **MAME's CPU cores:** BSD-3-Clause, with each core's authors and pinned source recorded
   under `src/csrc/cpu/mame_*`. Their license notices accompany the add-ons.
+- **JUCE:** the plug-in framework SSInger is built with, under its AGPLv3 licence.
 - **Fake6502:** the Mockingboard's 6502 core, public domain, through EchoTalk (BSD-3-Clause).
 - **Unicorn 2.1.4 and z180emu:** GPL development references for migration comparisons,
   in no release since 0.7.
@@ -245,3 +246,12 @@ how we work.
 The code in this repository is MIT: see [LICENSE](LICENSE). That covers our code only.
 The shipping CPU cores retain MAME's BSD-3-Clause terms; Casso retains its MIT notice.
 Firmware and the unshipped Unicorn/z180emu development references keep their own terms.
+
+SSInger is the one exception in what you download. Its source here is MIT like the rest, but
+it is built with [JUCE](https://github.com/juce-framework/JUCE), the plug-in framework, which
+we use under its AGPLv3 licence. JUCE's terms set the licence of the built plug-in, so the
+SSInger downloads are AGPLv3 as a whole, in every format and on every system. Each one carries
+its notices and names the commit it was built from, and that source is this repository.
+[SSInger's third-party list](SSInger/third_party/README.md) has every piece and its licence.
+None of this reaches the speech voices: the add-on, the SAPI engine, the apps and the Linux
+packages have no JUCE and no GPL code in them.
