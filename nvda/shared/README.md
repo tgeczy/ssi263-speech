@@ -6,11 +6,12 @@ driver imports them from there relatively (`from ._ssi263_shared import ...`), n
 has one module per name, and other add-ons ship modules of the same names.
 
 Up to 0.9.6 the builders copied all of it into every unit's own `_ssi263_<unit>` folder, from the time each unit was
-an add-on of its own: seven copies of each module and of the library in the add-on (more than half its download),
-and seven loaded libraries in NVDA. The add-on's archive check now refuses any file's content a second time
-(`../build_ssi263.py` `verify_archive`; `../tools/addon_archive_test.py`), and `../tools/shared_library_test.py` holds
-units alive together in the one library to what each says alone. A unit's own folder holds only what is that unit's:
-its firmware and their notices, and the Braille Lite's engine and host.
+an add-on of its own: each unit's folder had its own copy of the library and of the modules it used (more than half
+the add-on's download), and NVDA loaded a library for each unit used. The add-on's archive check now refuses any
+file's content a second time outside NVDA's language folders, where the English and the Spanish symbols file are the
+same (`../build_ssi263.py` `verify_archive`; `../tools/addon_archive_test.py`), and
+`../tools/shared_library_test.py` holds units alive together in the one library to what each says alone. A unit's own
+folder holds only what is that unit's: its firmware and their notices, and the Braille Lite's engine and host.
 
 | File | What it is for |
 |---|---|
