@@ -11,10 +11,12 @@ talking devices that drove it, running unchanged and driving the emulated chip, 
 
 | Voice | Its own software | Runs in |
 |---|---|---|
-| **Speak-Out** talking box (GW Micro, 1995) | its NEC V40 firmware | MAME's V40, inside NVDA |
-| **Blazie Braille Lite 2000** in speech-box mode | the June 2003 firmware | MAME's Z180 |
-| **Aicom Accent-mini** | Aicom's DOS device driver `SPKEMS.DVC` (Accent-EMS V4.5) | MAME's 8086, with emulated expanded memory |
+| **Blazie Braille Lite 2000** in speech-box mode, in 22 languages (the Slovak one is the Braille 'n Speak 2000's) | each language's own release of the firmware; the English one is of June 2003 | MAME's Z180 |
+| **Speak-Out** talking box (GW Micro, 1995) | its NEC V40 firmware | MAME's V40 |
+| **Sounding Board** speech card for the PC (GW Micro, 1988–96) | its DOS programs `SBLOAD.COM` and `SB.COM` (version 2.7), which carry the Speak-Out's rules | MAME's 8086 |
 | **Aicom Accent-PC** | the card's own 8085 firmware and dictionary ROMs (1986–1989), driven through its serial port | MAME's 8085 |
+| **Aicom Accent-mini** | Aicom's DOS device driver `SPKEMS.DVC` (Accent-EMS V4.5) | MAME's 8086, with emulated expanded memory |
+| **Mockingboard** (Sweet Micro Systems), in two versions | its own text-to-speech program: version 1.1 of March 1985 from the Developers Toolkit, and the earlier one of Mockingboard disk 1 | Fake6502 |
 | **Automated Functions SmarTalk** (1995), a small box on the parallel port | its DOS text-to-speech program `S_TALK.EXE` (version 1.21) | MAME's 8086 |
 | **Artic SynPhonix**, a speech card inside the PC (Artic Technologies) | its DOS text-to-speech program `VEST.COM` (version 1.60, 1992) | MAME's 8086 |
 | **Speech Systems Super Voice** (1984), a speech cartridge for the Tandy Color Computer | its text-to-speech program `SUPERTOK.BIN` (Del Software for Speech Systems), from the disk the Color Computer Archive keeps | MAME's 6809 |
@@ -37,21 +39,46 @@ alone:
 
 Where a measurement and my ears disagree, my ears win. So far they've been right every time.
 
-## Getting the add-ons
+## Getting it
 
 [Download the latest release](https://github.com/tgeczy/ssi263-speech/releases/latest).
-There are three NVDA add-ons, and they can all be installed together:
+Every file there carries the same version, and NVDA, SAPI, Linux and Android have the same voices:
 
-| Add-on | What you get | Settings |
+| For | The file | What it is |
 |---|---|---|
-| `speakout-ssi263` | Speak-Out | rate 0–9, pitch 0–9, tone A–Z as the variant |
-| `blazie-ssi263` | Braille Lite / Braille 'n Speak | rate 1–16, pitch 1–63, tone 1–25 as the variant |
-| `accent-ssi263` | two voices, **Accent-mini** and **Accent-PC** | the Accent's own commands: rate R0–H, pitch P0–9, voice V0–9 as the variant, inflection from monotone to full |
+| NVDA | `ssi263-speech-<version>.nvda-addon` | one add-on with every unit in it (below) |
+| Any other Windows screen reader or program | `ssi263-sapi-<version>-setup.exe` | the voices as SAPI 5 voices ([sapi](sapi/README.md)) |
+| Android | `ssi263-speech-<version>.apk` | a system text-to-speech engine for TalkBack and every app. The Accents, the Mockingboard, the SmarTalk and the SynPhonix speak as installed; you import the firmware of the others ([Android](src/platforms/android/README.md)) |
+| Linux | `ssi263-speech-<version>-linux-x86_64.tar.gz` or `-aarch64` | a speech-dispatcher module, for Orca ([Linux](src/platforms/speechd/README-linux.md)) |
+| Mac, iPhone and iPad | in testing, on TestFlight | a system voice for VoiceOver; it carries no firmware, you import your own ([Apple](src/platforms/apple/README.md)) |
+| The Blazie units themselves | `blazie-emu-<version>-windows.zip`, `-linux-x86_64`, `-linux-aarch64` or `-linux-armhf`; `blazie-emu-btspeak_<version>_arm64.deb` for a BT Speak | the whole Braille Lite, Braille 'n Speak or Type 'n Speak to use as a unit, not only its voice ([the emulator](src/apps/blazie/README.md)) |
+| Python | the `ssi263speech` wheels | the chip, and a Braille Lite that drives it, from Python ([python](python/README.md)) |
+| Music | the `SSInger` archives | a singing instrument plug-in built on the chip ([SSInger](SSInger/README.md)) |
 
-They run on NVDA 2021.1 through 2026.1, 32- or 64-bit, on Windows 7 and later, and now on
-Windows on ARM too. You don't need numpy or a Visual C++ runtime. All three support capital
-pitch change. The Braille Lite and Accent have an option to read numbers as words, because
-the Accent reads 100 as "one zero zero" and the Braille Lite stops short of trillions.
+`SHA256SUMS.txt` has every file's checksum.
+
+### The NVDA add-on
+
+It is one add-on and one synthesizer, "Votrax SC-02 / SSI-263 (emulated)". You choose the unit with **Firmware** and
+its language with **Voice**; both are in the settings ring. Each firmware remembers its own settings, and each has
+the settings its unit really had:
+
+| Firmware | Its own settings |
+|---|---|
+| **Braille Lite 2000**, in 22 languages | rate 1–15, pitch 1–63, tone 0–26 as the variant, its voice inflection on or off; the unit's hiss or whine, and "Lift line starts" |
+| **Speak-Out** | rate 0–9, pitch 0–9, tone A–Z as the variant |
+| **Sounding Board (GW Micro)** | the Speak-Out's: the same rules and the same settings |
+| **Accent-PC** and **Accent-mini** | the Accent's own commands: rate R0–H, pitch P0–9, voice V0–9 as the variant, inflection from monotone to full |
+| **Mockingboard** and **Mockingboard, early** | rate 0–13, and pitch as its starting inflection, 0–26 |
+| **SmarTalk** | rate 0–9, pitch 0–9, tone A–Z as the variant, its voice inflection on or off |
+| **Artic SynPhonix** | VEST's own rate offset, 0–5, and pitch offset, six steps either way; its inflection on or off |
+| **Speech Systems Super Voice** | rate 1–16, and pitch as its inflection level, 1–32. It appears once you have its program: **SSI-263 speech data** in the Tools menu downloads it |
+
+That is ten choices under Firmware. They run on NVDA 2021.1 and later, 32- or 64-bit, on Windows 7 and later, and
+on Windows on ARM. You don't need numpy or a Visual C++ runtime. Every unit supports
+capital pitch change. All but the Speak-Out and the Sounding Board have an option to read numbers as words, because
+the Accent reads 100 as "one zero zero" and the Braille Lite stops short of trillions. The add-on never checks for
+updates by itself: "Check for updates..." is under Tools, "SSI-263 speech chip synthesizer...".
 
 ## BT Speak and BT Braille emulator
 
@@ -64,16 +91,20 @@ Speech-only models clear the cells; host menus use the device's normal speech an
 
 ## About the firmware
 
-The released add-ons carry each device's firmware, because without it there's no voice.
-It isn't ours. It's here so these machines can speak again, and any of it will come down
-if its rights holders ask.
+The NVDA add-on, the SAPI installer and the Linux packages carry the devices' firmware, all
+but the Super Voice's, because without it there's no voice. The Android app carries the
+Accents', the Mockingboard's, the SmarTalk's and the SynPhonix's, and you import the rest; the
+Apple apps carry none. It isn't ours. It's here so these machines can speak again, and any of
+it will come down if its rights holders ask.
 
 This repository keeps Aicom's software in the tree. Aicom stopped making the Accent
 line around 2000, and by 2001 even its own customers couldn't find anyone to ask.
 [`firmware/AICOM.txt`](firmware/AICOM.txt) has what we know and where each file came
-from. The Speak-Out and Braille Lite firmware stay out of git: to build those two add-ons
-yourself, put your own copies in `firmware/gw-micro-speakout/` and `firmware/blazie/`.
-The README in each folder says which files, with their checksums.
+from. The Braille Lite, Speak-Out, Sounding Board and Mockingboard firmware stay out of git:
+to build with those voices yourself, put your own copies in `firmware/blazie/`,
+`firmware/gw-micro-speakout/`, `firmware/gw-micro-sounding-board/` and
+`firmware/sweet-micro-mockingboard/`. The README in each folder says which files, with their
+checksums; for the Mockingboard that is [docs/mockingboard-firmware.md](docs/mockingboard-firmware.md).
 
 The SmarTalk's software is in the tree as well, because it is freely
 shareable by its makers' own words: the README on Automated Functions' SmarTalk 1.21 disk
@@ -132,11 +163,16 @@ links and checksums, and how each platform gets it.
 | `src/ssi263/` | The chip. `chip.py` is the reference, `params.py` holds every uncertain constant tagged by its source, `native.py` is the same chip in C behind the same interface |
 | `src/csrc/` | The chip in C99, the device boards, and the extracted MAME CPU cores with their BSD notices |
 | `src/hosts/` | The firmware hosts and native-board bindings. MAME's cores run every device except the Mockingboard (Fake6502); old cores are development references only |
+| `src/apps/` | The Blazie emulator apps: Windows, GTK and the Linux terminal |
+| `src/platforms/` | Android, Apple, BT Speak and BT Braille, speech-dispatcher |
 | `src/data/rom_bits.csv` | The phoneme ROM |
 | `src/HOLDOUT.md` | The hold-out rules, and a log of every change to the chip and every look at the hold-out |
 | `docs/` | The documentation (see above) |
-| `tools/` | Research and check tools: comparisons against the recordings, the C/Python gate, renders |
-| `nvda/` | The three NVDA drivers, their builds, and the driver test rig |
+| `tools/` | Research and check tools: comparisons against the recordings, the C/Python gate, renders; the Linux test suite |
+| `nvda/` | The NVDA add-on: each unit's driver, what they share, their builds, and the Windows test suite |
+| `sapi/` | The SAPI 5 engine and its installer |
+| `python/` | The Python wheel |
+| `SSInger/` | The singing plug-in |
 | `firmware/` | Aicom's software, the SmarTalk's, Artic's VEST, and the places the other firmware goes (the Super Voice's for building from source only: no package carries it) |
 | `third_party/casso/` | From Rob Elmer's Casso (MIT): the ROM extraction the die reading was checked against |
 
@@ -157,19 +193,23 @@ python nvda/build_ssi263.py             # the add-on; --dev builds without the M
 
 The add-on lands in `nvda/dist/`. `build_ssi263.py` runs `build_blazie.py`, `build_speakout.py`
 and `build_accent.py` for its units, then reads the finished archive back against its sources.
-Every shipping CPU uses the extracted MAME core:
-Z180, V40, 8086 and 8085. Packages include both Windows architectures and their MIT/BSD
-notices. Unicorn, z180emu and the Python 8085 remain development comparison references;
-they are not runtime payloads and no environment switch is needed for MAME.
+Every shipping CPU but one uses the extracted MAME core: Z180, V40, 8086, 8085 and 6809; the
+Mockingboard's 6502 is Fake6502. Packages include both Windows architectures and their
+MIT/BSD notices. Unicorn, z180emu and the Python 8085 remain development comparison
+references; they are not runtime payloads and no environment switch is needed for MAME.
+
+On Linux it is `./build_linux.sh`. [AGENTS.md](AGENTS.md) has the rest: Android, Apple, and
+how we work.
 
 ## Testing
 
 | Command | What it checks |
 |---|---|
+| `python nvda/tools/run_tests.py` | The Windows suite: every check with its must-fail controls, on a desktop of its own, neither seen nor heard. `--quick` runs every check without the controls |
+| `sh tools/linux_tests.sh <firmware folder>` | The Linux suite |
 | `python tools/check_native_core.py` | The C chip against `chip.py`: internal state exact, PCM identical, under every parameter switch |
 | `python tools/check_no_machine_paths.py` | No tracked file names a folder on anyone's own machine |
-| `python -S nvda/tools/driver_sim.py speakout\|blazie\|accent\|accentsa\|both "C:\Program Files\NVDA" tag` | A built driver against stand-in NVDA modules, importing only from NVDA's own library |
-| `python nvda/tools/pitch_bug.py speakout\|blazie\|accent` | Capital pitch is never left raised |
+| `python nvda/tools/pitch_bug.py speakout\|blazie\|accent` | By hand: capital pitch is never left raised |
 
 ## Credits
 
@@ -184,14 +224,17 @@ they are not runtime payloads and no environment switch is needed for MAME.
 - **Casso:** Rob Elmer, MIT (`third_party/casso/LICENSE`).
 - **MAME's CPU cores:** BSD-3-Clause, with each core's authors and pinned source recorded
   under `src/csrc/cpu/mame_*`. Their license notices accompany the add-ons.
+- **Fake6502:** the Mockingboard's 6502 core, public domain, through EchoTalk (BSD-3-Clause).
 - **Unicorn 2.1.4 and z180emu:** GPL development references for migration comparisons,
-  outside the 0.7 release payloads.
+  in no release since 0.7.
 - **The Accent-PC ROMs** were shared by spacepup.
 - **The firmware belongs to its makers:** the Speak-Out to GW Micro (hardware by Daniel
-  Weirich, software by Douglas Geoffray), the Accent to Aicom Corporation, the SmarTalk
-  to Automated Functions, Inc., who invited everyone to share its software, the
-  SynPhonix's VEST to Artic Technologies, founded by Tim Gargagliano and Dale McDaniel. The Braille
-  Lite's firmware is shared with permission.
+  Weirich, software by Douglas Geoffray), as do the Sounding Board's programs (Douglas
+  Geoffray's too), the Accent to Aicom Corporation,
+  the Mockingboard's text-to-speech to Sweet Micro Systems, the SmarTalk to Automated
+  Functions, Inc., who invited everyone to share its software, the SynPhonix's VEST to Artic
+  Technologies, founded by Tim Gargagliano and Dale McDaniel, the Super Voice's program to
+  Speech Systems and Del Software. The Braille Lite's firmware is shared with permission.
 - The whole story, day by day and with who found what, is in [docs/history.md](docs/history.md).
 - Thanks, Derek, for your contributions.
 - And thanks to everyone listening, testing and telling me what sounds wrong. That's how
